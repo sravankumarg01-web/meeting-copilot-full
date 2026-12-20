@@ -746,6 +746,9 @@ public class MeetingCopilotApp extends JFrame {
         panel.add(new JLabel("Claude key (Anthropic, optional):"));
         JTextField cField = new JTextField(safeKey(analyzer.getClaudeKey()), 25);
         panel.add(cField);
+        panel.add(new JLabel("Groq key (ultra fast, free):"));
+        JTextField groqField = new JTextField(safeKey(analyzer.getGroqKey()), 25);
+        panel.add(groqField);
 
         panel.add(new JLabel(""));
         JLabel hint = new JLabel("<html><small>AssemblyAI: assemblyai.com | Gemini: aistudio.google.com | Claude: console.anthropic.com</small></html>");
@@ -762,6 +765,7 @@ public class MeetingCopilotApp extends JFrame {
             analyzer.setGoogleKey(gField.getText().trim());
             analyzer.setOpenaiKey(oField.getText().trim());
             analyzer.setClaudeKey(cField.getText().trim());
+            analyzer.setGroqKey(groqField.getText().trim());
             updateKeyStatus();
             appendAnalysis("System", "✅ Keys saved.", GREEN);
         }
@@ -775,6 +779,7 @@ public class MeetingCopilotApp extends JFrame {
         if (safeKey(analyzer.getGoogleKey()).length() > 0) keys.add("Gemini");
         if (safeKey(analyzer.getOpenaiKey()).length() > 0) keys.add("OpenAI");
         if (safeKey(analyzer.getClaudeKey()).length() > 0) keys.add("Claude");
+        if (safeKey(analyzer.getGroqKey()).length() > 0) keys.add("Groq");
         keyStatus.setText(keys.isEmpty() ? "no keys" : "✅ " + String.join(", ", keys));
         keyStatus.setForeground(keys.isEmpty() ? OVERLAY : GREEN);
     }
@@ -1182,14 +1187,100 @@ public class MeetingCopilotApp extends JFrame {
             doc.insertString(doc.getLength(), "\n\n", body);
             analysisPane.setCaretPosition(doc.getLength());
 
-            // ── Parse and show follow-up suggestions as buttons ──────
+            // ── Copy button + follow-up suggestions ──────────────────
             if (isAnswer) {
-                String suggestions = extractSuggestions(text);
-                if (suggestions != null) {
-                    showSuggestionButtons(suggestions);
-                }
+                String answerTextForCopy = displayText;
+                showSuggestionButtonsWithCopy(extractSuggestions(text), answerTextForCopy);
             }
         } catch (BadLocationException ignored) {}
+    }
+
+    private volatile String lastAnswerText = ""; // for copy functionality
+
+    /**
+     * Show copy button + follow-up suggestion buttons.
+     */
+    private void showSuggestionButtonsWithCopy(String suggestionsText, String answerText) {
+        lastAnswerText = answerText;
+
+        SwingUtilities.invokeLater(() -> {
+            if (suggestionHolder == null) return;
+            suggestionHolder.removeAll();
+
+            // Copy button — always shown
+            JButton copyBtn = new JButton("📋 Copy") {
+                @Override
+                protected void paintComponent(Graphics g) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(getModel().isRollover() ? new Color(60, 100, 60, 200) : new Color(40, 70, 40, 180));
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
+                    g2.setColor(new Color(GREEN.getRed(), GREEN.getGreen(), GREEN.getBlue(), 80));
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+                    g2.dispose();
+                    super.paintComponent(g);
+                }
+            };
+            copyBtn.setForeground(GREEN);
+            copyBtn.setFont(new Font("SansSerif", Font.BOLD, 10));
+            copyBtn.setFocusPainted(false);
+            copyBtn.setBorderPainted(false);
+            copyBtn.setContentAreaFilled(false);
+            copyBtn.setOpaque(false);
+            copyBtn.setMargin(new Insets(3, 8, 3, 8));
+            copyBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            copyBtn.addActionListener(e -> {
+                // Copy answer to clipboard
+                java.awt.datatransfer.StringSelection sel = new java.awt.datatransfer.StringSelection(lastAnswerText);
+                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, null);
+                copyBtn.setText("✅ Copied!");
+                new javax.swing.Timer(1500, ev -> { ((javax.swing.Timer)ev.getSource()).stop(); copyBtn.setText("📋 Copy"); }).start();
+            });
+            suggestionHolder.add(copyBtn);
+
+            // Follow-up suggestion buttons
+            if (suggestionsText != null && !suggestionsText.isBlank()) {
+                JLabel sep = new JLabel(" │ ");
+                sep.setForeground(FG_DIM);
+                suggestionHolder.add(sep);
+
+                String[] suggestions = suggestionsText.split("\\|");
+                for (String suggestion : suggestions) {
+                    String q = suggestion.trim();
+                    if (q.isEmpty()) continue;
+
+                    JButton btn = new JButton(q) {
+                        @Override
+                        protected void paintComponent(Graphics g) {
+                            Graphics2D g2 = (Graphics2D) g.create();
+                            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                            g2.setColor(getModel().isRollover() ? new Color(80, 70, 120, 200) : new Color(50, 45, 80, 180));
+                            g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
+                            g2.setColor(new Color(PURPLE.getRed(), PURPLE.getGreen(), PURPLE.getBlue(), 80));
+                            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+                            g2.dispose();
+                            super.paintComponent(g);
+                        }
+                    };
+                    btn.setForeground(new Color(0xE0, 0xE0, 0xF0));
+                    btn.setFont(new Font("SansSerif", Font.PLAIN, 10));
+                    btn.setFocusPainted(false);
+                    btn.setBorderPainted(false);
+                    btn.setContentAreaFilled(false);
+                    btn.setOpaque(false);
+                    btn.setMargin(new Insets(3, 8, 3, 8));
+                    btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                    btn.addActionListener(e -> {
+                        appendAnalysis("❓ You", q, BLUE);
+                        analyzer.analyzeNow(q);
+                    });
+                    suggestionHolder.add(btn);
+                }
+            }
+
+            suggestionHolder.revalidate();
+            suggestionHolder.repaint();
+        });
     }
 
     /**
@@ -1207,64 +1298,9 @@ public class MeetingCopilotApp extends JFrame {
     }
 
     /**
-     * Show follow-up suggestion buttons below the answer panel.
+     * Suggestion holder panel — initialized in buildCenterPanel.
      */
-    private JPanel suggestionHolder; // fixed container that always exists in the layout
-
-    private void showSuggestionButtons(String suggestionsText) {
-        String[] suggestions = suggestionsText.split("\\|");
-        if (suggestions.length == 0) return;
-
-        SwingUtilities.invokeLater(() -> {
-            if (suggestionHolder == null) return;
-
-            // Clear old buttons
-            suggestionHolder.removeAll();
-
-            JLabel label = new JLabel("Follow-up:");
-            label.setForeground(FG_DIM);
-            label.setFont(new Font("SansSerif", Font.ITALIC, 10));
-            suggestionHolder.add(label);
-
-            for (String suggestion : suggestions) {
-                String q = suggestion.trim();
-                if (q.isEmpty()) continue;
-
-                JButton btn = new JButton(q) {
-                    @Override
-                    protected void paintComponent(Graphics g) {
-                        Graphics2D g2 = (Graphics2D) g.create();
-                        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                        g2.setColor(getModel().isRollover() ? new Color(80, 70, 120, 200) : new Color(50, 45, 80, 180));
-                        g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
-                        g2.setColor(new Color(PURPLE.getRed(), PURPLE.getGreen(), PURPLE.getBlue(), 80));
-                        g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
-                        g2.dispose();
-                        super.paintComponent(g);
-                    }
-                };
-                btn.setForeground(new Color(0xE0, 0xE0, 0xF0));
-                btn.setFont(new Font("SansSerif", Font.PLAIN, 10));
-                btn.setFocusPainted(false);
-                btn.setBorderPainted(false);
-                btn.setContentAreaFilled(false);
-                btn.setOpaque(false);
-                btn.setMargin(new Insets(3, 8, 3, 8));
-                btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-                btn.addActionListener(e -> {
-                    appendAnalysis("❓ You", q, BLUE);
-                    analyzer.analyzeNow(q);
-                    suggestionHolder.removeAll();
-                    suggestionHolder.revalidate();
-                    suggestionHolder.repaint();
-                });
-                suggestionHolder.add(btn);
-            }
-
-            suggestionHolder.revalidate();
-            suggestionHolder.repaint();
-        });
-    }
+    private JPanel suggestionHolder;
 
     /**
      * Render a line with inline **bold** formatting and keyword highlighting.

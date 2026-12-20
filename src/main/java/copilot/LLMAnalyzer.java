@@ -24,6 +24,7 @@ public class LLMAnalyzer {
         FREELLM("FreeLLMAPI (Fusion — Best)"),
         FREELLM_FAST("FreeLLMAPI (Fast)"),
         FREELLM2("FreeLLMAPI-2 (Backup)"),
+        GROQ("Groq (Ultra Fast)"),
         GOOGLE("Gemini (Google)"),
         OPENAI("ChatGPT (OpenAI)"),
         CLAUDE("Claude (Anthropic)"),
@@ -33,6 +34,9 @@ public class LLMAnalyzer {
         Provider(String label) { this.label = label; }
         @Override public String toString() { return label; }
     }
+
+    private static final String GROQ_URL = "https://api.groq.com/openai/v1/chat/completions";
+    private static final String GROQ_MODEL = "llama-3.3-70b-versatile";
 
     private static final String OLLAMA_URL = "http://localhost:11434/api/generate";
     private static final String OLLAMA_MODEL = "llama3.2";
@@ -86,7 +90,7 @@ HOW YOU SPEAK:
 ANSWER TYPES:
 - HR/BEHAVIORAL: Use STAR naturally from real project stories in the resume. No exaggerated claims.
 - TECHNICAL CONCEPTS: Direct answer → how it works → why it's used → practical example from your projects.
-- CODING: COMPLETE runnable Java code (imports, class, main). Java 17. Handle edge cases. Include time/space complexity.
+- CODING: COMPLETE runnable code. Auto-detect the programming language from the question, job description, or conversation context. If the question says "Python" use Python, if it says "JavaScript" use JS, etc. Default to Java 17 only if no language is specified. Include imports, main method/entry point. Handle edge cases. Include time/space complexity.
 - SYSTEM DESIGN: Think step by step — components, DB, APIs, trade-offs. Relate to your project experience.
 - SCENARIO (debugging, production issues): Start with what you'd check → root cause → solution → trade-offs.
 - FOLLOW-UPS: "Why?", "How?", "Can you explain that?" — continue from previous topic, don't restart.
@@ -122,7 +126,7 @@ TASK: Answer the CURRENT QUESTION above.
 - If this is a NEW topic, answer it fresh but keep previous context in mind.
 - Do NOT repeat or summarize answers to previous questions.
 - One focused answer per question. Natural speech. First person.
-- For coding: COMPLETE runnable Java code. Never stop mid-code.
+- For coding: COMPLETE runnable code in the appropriate language. Never stop mid-code.
 
 IMPORTANT: After your answer, add exactly 3 likely follow-up questions the interviewer might ask next.
 Format them on the LAST line of your response like this:
@@ -147,6 +151,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
     private volatile String freellmKey;
     private volatile String freellm2Key; // second FreeLLMAPI instance
     private volatile String claudeKey;   // Anthropic Claude
+    private volatile String groqKey;     // Groq (ultra fast)
     private volatile boolean llmBusy = false; // prevent overlapping requests
     private volatile long lastDispatchTime = 0;
 
@@ -175,6 +180,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
     public void setFreellmKey(String key) { this.freellmKey = key; saveKey("FREELLM_API_KEY", key); }
     public void setFreellm2Key(String key) { this.freellm2Key = key; saveKey("FREELLM2_API_KEY", key); }
     public void setClaudeKey(String key) { this.claudeKey = key; saveKey("CLAUDE_API_KEY", key); }
+    public void setGroqKey(String key) { this.groqKey = key; saveKey("GROQ_API_KEY", key); }
     public String getOpenaiKey() { return openaiKey; }
     public String getGoogleKey() { return googleKey; }
     public String getDeepgramKey() { return deepgramKey; }
@@ -182,6 +188,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
     public String getFreellmKey() { return freellmKey; }
     public String getFreellm2Key() { return freellm2Key; }
     public String getClaudeKey() { return claudeKey; }
+    public String getGroqKey() { return groqKey; }
 
     private void loadKeys() {
         if (Files.exists(envFile)) {
@@ -194,6 +201,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
                     else if (line.startsWith("FREELLM_API_KEY=")) freellmKey = line.substring("FREELLM_API_KEY=".length()).trim();
                     else if (line.startsWith("FREELLM2_API_KEY=")) freellm2Key = line.substring("FREELLM2_API_KEY=".length()).trim();
                     else if (line.startsWith("CLAUDE_API_KEY=")) claudeKey = line.substring("CLAUDE_API_KEY=".length()).trim();
+                    else if (line.startsWith("GROQ_API_KEY=")) groqKey = line.substring("GROQ_API_KEY=".length()).trim();
                 }
             } catch (IOException ignored) {}
         }
@@ -204,6 +212,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
         if (assemblyKey == null) assemblyKey = System.getenv("ASSEMBLYAI_API_KEY");
         if (freellmKey == null) freellmKey = System.getenv("FREELLM_API_KEY");
         if (claudeKey == null) claudeKey = System.getenv("CLAUDE_API_KEY");
+        if (groqKey == null) groqKey = System.getenv("GROQ_API_KEY");
     }
 
     private void saveKey(String name, String value) {
@@ -350,6 +359,11 @@ These should be realistic follow-up questions related to your answer. Keep each 
                     new Thread(() -> callClaude(transcript, isQuestion), "LLM-Claude").start();
                 else { responseCallback.accept("🟣 Claude", "[No API key. Click 🔑]"); llmBusy = false; }
             }
+            case GROQ -> {
+                if (groqKey != null && !groqKey.isEmpty())
+                    new Thread(() -> callGroq(transcript, isQuestion), "LLM-Groq").start();
+                else { responseCallback.accept("⚡ Groq", "[No API key. Click 🔑]"); llmBusy = false; }
+            }
             case ALL -> {
                 // BUG-001 fix: each provider runs independently, no llmBusy gating
                 if (freellmKey != null && !freellmKey.isEmpty())
@@ -361,6 +375,8 @@ These should be realistic follow-up questions related to your answer. Keep each 
                     new Thread(() -> callGeminiNoLock(transcript, isQuestion), "LLM-Gemini").start();
                 if (claudeKey != null && !claudeKey.isEmpty())
                     new Thread(() -> callClaudeNoLock(transcript, isQuestion), "LLM-Claude").start();
+                if (groqKey != null && !groqKey.isEmpty())
+                    new Thread(() -> callGroqNoLock(transcript, isQuestion), "LLM-Groq").start();
             }
         }
     }
@@ -380,6 +396,9 @@ These should be realistic follow-up questions related to your answer. Keep each 
     }
     private void callClaudeNoLock(String transcript, boolean isQuestion) {
         try { callClaudeInternal(transcript, isQuestion); } catch (Exception ignored) {}
+    }
+    private void callGroqNoLock(String transcript, boolean isQuestion) {
+        try { callGroqInternal(transcript, isQuestion); } catch (Exception ignored) {}
     }
 
     // ── Smart Mode: fast first, then upgrade ─────────────────────────
@@ -415,7 +434,12 @@ These should be realistic follow-up questions related to your answer. Keep each 
         };
 
         // Fire all available providers in parallel
-        // Fast providers first (Gemini, FreeLLM-fast), then slow (Fusion, Claude)
+        // Fastest first (Groq, Gemini, FreeLLM-fast), then slow (Fusion, Claude)
+        if (groqKey != null && !groqKey.isEmpty()) {
+            new Thread(() -> {
+                try { callGroqWithCallback(transcript, isQuestion, smartCallback); } catch (Exception ignored) {}
+            }, "Smart-Groq").start();
+        }
         if (googleKey != null && !googleKey.isEmpty()) {
             new Thread(() -> {
                 try { callGeminiWithCallback(transcript, isQuestion, smartCallback); } catch (Exception ignored) {}
@@ -1160,5 +1184,86 @@ These should be realistic follow-up questions related to your answer. Keep each 
         } catch (Exception e) {
             responseCallback.accept("🟣 Claude", "[Error: " + e.getMessage() + "]");
         }
+    }
+
+    // ── Groq (Ultra Fast — sub-second responses) ─────────────────────
+    private void callGroq(String transcript, boolean isQuestion) {
+        try { callGroqInternal(transcript, isQuestion); }
+        finally { llmBusy = false; }
+    }
+
+    private void callGroqInternal(String transcript, boolean isQuestion) {
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+        int tokens = isCodingQuestion(transcript) ? 4000 : 1000;
+        // Groq uses OpenAI-compatible format
+        JsonObject body = new JsonObject();
+        body.addProperty("model", GROQ_MODEL);
+        body.addProperty("max_tokens", tokens);
+        body.addProperty("temperature", 0.3);
+        JsonArray messages = new JsonArray();
+        JsonObject sys = new JsonObject(); sys.addProperty("role", "system"); sys.addProperty("content", SYSTEM_PROMPT); messages.add(sys);
+        JsonObject usr = new JsonObject(); usr.addProperty("role", "user"); usr.addProperty("content", userPrompt); messages.add(usr);
+        body.add("messages", messages);
+
+        try {
+            Request req = new Request.Builder().url(GROQ_URL)
+                    .addHeader("Authorization", "Bearer " + groqKey)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    if (resp.isSuccessful()) {
+                        JsonArray choices = data.getAsJsonArray("choices");
+                        if (choices != null && choices.size() > 0) {
+                            JsonObject message = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+                            if (message != null && message.has("content")) {
+                                String answer = message.get("content").getAsString().trim();
+                                if (!answer.isEmpty() && !answer.equals("...")) {
+                                    responseCallback.accept(isQuestion ? "⚡ Groq ⚡" : "⚡ Groq", answer);
+                                    addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
+                                }
+                            }
+                        }
+                    } else if (resp.code() == 429) {
+                        responseCallback.accept("⚡ Groq", "[Rate limited — try again shortly]");
+                    } else {
+                        String msg = data.has("error") && data.getAsJsonObject("error") != null
+                                ? data.getAsJsonObject("error").get("message").getAsString() : "HTTP " + resp.code();
+                        responseCallback.accept("⚡ Groq", "[" + msg + "]");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            responseCallback.accept("⚡ Groq", "[Error: " + e.getMessage() + "]");
+        }
+    }
+
+    private void callGroqWithCallback(String transcript, boolean isQuestion, BiConsumer<String, String> callback) {
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+        int tokens = isCodingQuestion(transcript) ? 4000 : 1000;
+        JsonObject body = new JsonObject();
+        body.addProperty("model", GROQ_MODEL); body.addProperty("max_tokens", tokens); body.addProperty("temperature", 0.3);
+        JsonArray messages = new JsonArray();
+        JsonObject sys = new JsonObject(); sys.addProperty("role", "system"); sys.addProperty("content", SYSTEM_PROMPT); messages.add(sys);
+        JsonObject usr = new JsonObject(); usr.addProperty("role", "user"); usr.addProperty("content", userPrompt); messages.add(usr);
+        body.add("messages", messages);
+        try {
+            Request req = new Request.Builder().url(GROQ_URL)
+                    .addHeader("Authorization", "Bearer " + groqKey)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null && resp.isSuccessful()) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    JsonArray choices = data.getAsJsonArray("choices");
+                    if (choices != null && choices.size() > 0) {
+                        JsonObject msg = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+                        if (msg != null && msg.has("content")) {
+                            String answer = msg.get("content").getAsString().trim();
+                            if (!answer.isEmpty()) callback.accept("Groq", answer);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
     }
 }
