@@ -776,6 +776,7 @@ public class MeetingCopilotApp extends JFrame {
     private void updateKeyStatus() {
         List<String> keys = new java.util.ArrayList<>();
         if (safeKey(analyzer.getFreellmKey()).length() > 0) keys.add("FLM");
+        if (safeKey(analyzer.getFreellm2Key()).length() > 0) keys.add("FLM2");
         if (safeKey(analyzer.getAssemblyKey()).length() > 0) keys.add("ASM");
         if (safeKey(analyzer.getDeepgramKey()).length() > 0) keys.add("DG");
         if (safeKey(analyzer.getGoogleKey()).length() > 0) keys.add("Gemini");
@@ -2084,7 +2085,6 @@ public class MeetingCopilotApp extends JFrame {
                 if ("[[START]]".equals(token)) {
                     // Start of a new streaming answer — add header
                     streamingActive = true;
-                    answerCount++;
                     SimpleAttributeSet header = new SimpleAttributeSet();
                     StyleConstants.setForeground(header, GREEN);
                     StyleConstants.setBold(header, true);
@@ -2093,7 +2093,7 @@ public class MeetingCopilotApp extends JFrame {
                     StyleConstants.setForeground(sep, new Color(80, 80, 120));
                     StyleConstants.setFontSize(sep, 8);
                     doc.insertString(doc.getLength(), "\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n", sep);
-                    doc.insertString(doc.getLength(), "✦ ANSWER  •  " + provider + "  •  #" + answerCount + " (streaming...)\n", header);
+                    doc.insertString(doc.getLength(), "✦ " + provider + " (streaming...)\n", header);
                 } else if ("[[DONE]]".equals(token)) {
                     // Stream complete
                     streamingActive = false;

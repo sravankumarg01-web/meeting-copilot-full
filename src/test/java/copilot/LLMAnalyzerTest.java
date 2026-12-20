@@ -167,10 +167,10 @@ class LLMAnalyzerTest {
         String url = server.url("/v1/chat/completions").toString();
 
         // Use reflection to call the internal method directly
-        var method = LLMAnalyzer.class.getDeclaredMethod("callFreeLLMWithUrl", String.class, String.class, String.class, boolean.class);
+        var method = LLMAnalyzer.class.getDeclaredMethod("callFreeLLMWithUrl", String.class, String.class, String.class, boolean.class, boolean.class);
         method.setAccessible(true);
         analyzer.setFreellmKey("test-key");
-        method.invoke(analyzer, url, "test-key", "What is Java?", true);
+        method.invoke(analyzer, url, "test-key", "What is Java?", true, false);
 
         // Verify the response was received
         assertTrue(responseLatch.await(5, TimeUnit.SECONDS));
@@ -199,10 +199,10 @@ class LLMAnalyzerTest {
         server.start();
 
         String url = server.url("/v1/chat/completions").toString();
-        var method = LLMAnalyzer.class.getDeclaredMethod("callFreeLLMWithUrl", String.class, String.class, String.class, boolean.class);
+        var method = LLMAnalyzer.class.getDeclaredMethod("callFreeLLMWithUrl", String.class, String.class, String.class, boolean.class, boolean.class);
         method.setAccessible(true);
         analyzer.setFreellmKey("test-key");
-        method.invoke(analyzer, url, "test-key", "test", false);
+        method.invoke(analyzer, url, "test-key", "test", false, false);
 
         assertTrue(responseLatch.await(5, TimeUnit.SECONDS));
         assertTrue(lastResponse.get().contains("Rate limit"));
@@ -218,11 +218,11 @@ class LLMAnalyzerTest {
         server.start();
 
         String url = server.url("/v1/chat/completions").toString();
-        var method = LLMAnalyzer.class.getDeclaredMethod("callFreeLLMWithUrl", String.class, String.class, String.class, boolean.class);
+        var method = LLMAnalyzer.class.getDeclaredMethod("callFreeLLMWithUrl", String.class, String.class, String.class, boolean.class, boolean.class);
         method.setAccessible(true);
         analyzer.setFreellmKey("test-key");
         // Should not crash — just no response callback
-        assertDoesNotThrow(() -> method.invoke(analyzer, url, "test-key", "test", false));
+        assertDoesNotThrow(() -> method.invoke(analyzer, url, "test-key", "test", false, false));
 
         server.shutdown();
     }
