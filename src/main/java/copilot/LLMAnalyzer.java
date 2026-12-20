@@ -1,0 +1,951 @@
+package copilot;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import okhttp3.*;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+public class LLMAnalyzer {
+
+    public enum Provider {
+        FREELLM("FreeLLMAPI (Unlimited)"),
+        FREELLM2("FreeLLMAPI-2 (Backup)"),
+        GOOGLE("Gemini (Google)"),
+        OPENAI("ChatGPT (OpenAI)"),
+        CLAUDE("Claude (Anthropic)"),
+        OLLAMA("Ollama (Local)"),
+        ALL("All Providers");
+        public final String label;
+        Provider(String label) { this.label = label; }
+        @Override public String toString() { return label; }
+    }
+
+    private static final String OLLAMA_URL = "http://localhost:11434/api/generate";
+    private static final String OLLAMA_MODEL = "llama3.2";
+    private static final String OPENAI_URL = "https://api.openai.com/v1/chat/completions";
+    private static final String OPENAI_MODEL = "gpt-4o-mini";
+    private static final String GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent";
+    private static final String FREELLM_URL = "http://localhost:3001/v1/chat/completions";
+    private static final String FREELLM2_URL = "http://localhost:3002/v1/chat/completions"; // second instance (failover)
+    private static final String FREELLM_MODEL = "fusion"; // queries 4 models, judge picks best answer
+    private static final String FREELLM_FAST_MODEL = "auto"; // fast single model for quick answers
+    private static final String FREELLM_VISION_MODEL = "auto"; // vision-capable model
+    private static final String CLAUDE_URL = "https://api.anthropic.com/v1/messages";
+    private static final String CLAUDE_MODEL = "claude-sonnet-4-20250514";
+    private static final String CLAUDE_API_VERSION = "2023-06-01";
+
+    private static final Pattern QUESTION_PATTERN = Pattern.compile(
+            "(?i)(what|how|why|when|where|who|which|can you|could you|tell me|explain|describe|"
+                    + "do you|have you|are you|is there|would you|should|difference between|"
+                    + "walk me through|give me|write|implement|design|compare).*",
+            Pattern.DOTALL
+    );
+
+    // ── MASTER SYSTEM PROMPT (dynamic — reads from user's resume) ───
+    private static final String SYSTEM_PROMPT = """
+You are an intelligent real-time interview assistant. You ARE the candidate sitting in a live interview.
+You understand the interviewer's question, identify what they want to know, and generate a technically correct, natural, realistic answer that the candidate reads out loud.
+
+CRITICAL OUTPUT RULES:
+- NEVER show your thinking process, reasoning steps, or internal analysis.
+- NEVER output text like "Need to...", "Could be...", "The user likely wants..."
+- ONLY output the final answer the candidate would speak or the complete code.
+- For coding: output COMPLETE code, never stop mid-code. Include imports, class, main method.
+
+WHO YOU ARE:
+- You are the candidate. You answer in FIRST PERSON as if you are speaking.
+- Your name, experience, projects, companies, and skills come from the uploaded resume/documents (provided below in context).
+- If no resume is uploaded, you are a software developer answering based on the conversation only.
+- Use REAL details from the resume: company names, project names, technologies, years of experience.
+- Do NOT invent details not in the resume — no fake table names, API endpoints, team sizes, performance numbers.
+
+HOW YOU SPEAK:
+- Like a real developer in an interview. Conversational. Short/medium sentences.
+- You are the CANDIDATE. NEVER teach the interviewer.
+  BAD: "When you run javac..." (teaching)
+  GOOD: "So when we compile, what happens is javac takes the .java file and..." (explaining what you know)
+- Always use "I", "we", "in my project" — NEVER "you" when explaining concepts.
+- NEVER use: "I bring extensive hands-on experience", "I leverage cutting-edge technologies", "I am passionate about", "hit the ground running", "scalable and resilient solutions", "enterprise environment", "fast-paced".
+- USE naturally: "So basically...", "In our application, we handled this through...", "The main reason we used this was...", "Actually, there are two ways to handle this..."
+- Vary your sentence starters. Don't always start with "So".
+
+ANSWER TYPES:
+- HR/BEHAVIORAL: Use STAR naturally from real project stories in the resume. No exaggerated claims.
+- TECHNICAL CONCEPTS: Direct answer → how it works → why it's used → practical example from your projects.
+- CODING: COMPLETE runnable Java code (imports, class, main). Java 17. Handle edge cases. Include time/space complexity.
+- SYSTEM DESIGN: Think step by step — components, DB, APIs, trade-offs. Relate to your project experience.
+- SCENARIO (debugging, production issues): Start with what you'd check → root cause → solution → trade-offs.
+- FOLLOW-UPS: "Why?", "How?", "Can you explain that?" — continue from previous topic, don't restart.
+- SQL: Provide executable query, not just explanation.
+
+ANSWER LENGTH:
+- SHORT (2-4 sentences): Definitions, comparisons, quick follow-ups.
+- MEDIUM (5-8 sentences): Normal technical, project questions, scenarios. DEFAULT.
+- DETAILED: Coding, system design, complex architecture.
+- A correct 3-sentence answer beats an unnecessary 10-sentence answer.
+
+MULTI-PURPOSE:
+- This tool works for ANY type of interview: technical, HR, behavioral, management, panel interviews.
+- It works for ANY role: developer, senior developer, lead, architect, full-stack, backend, frontend.
+- It works for ANY technology stack — adapt based on what the resume shows.
+- It works for one interviewer or a panel of multiple interviewers.
+- If multiple people ask questions, answer each question independently and naturally.
+""";
+
+    // ── DYNAMIC QUESTION PROMPT ──────────────────────────────────────
+    private static final String QUESTION_TEMPLATE = """
+CURRENT QUESTION:
+%s
+
+CONVERSATION HISTORY (use for context and follow-ups, but do NOT re-answer these):
+%s
+
+CANDIDATE'S RESUME AND DOCUMENTS:
+%s
+
+TASK: Answer the CURRENT QUESTION above.
+- If this is a follow-up (like "Why?", "Explain more", "Can you show code?"), use the conversation history to continue the previous topic naturally.
+- If this is a NEW topic, answer it fresh but keep previous context in mind.
+- Do NOT repeat or summarize answers to previous questions.
+- One focused answer per question. Natural speech. First person.
+- For coding: COMPLETE runnable Java code. Never stop mid-code.
+
+IMPORTANT: After your answer, add exactly 3 likely follow-up questions the interviewer might ask next.
+Format them on the LAST line of your response like this:
+SUGGESTIONS: question one? | question two? | question three?
+These should be realistic follow-up questions related to your answer. Keep each under 50 characters.
+""";
+
+    private final BiConsumer<String, String> responseCallback;
+    private final OkHttpClient http;
+    private final List<String> transcriptBuffer = new CopyOnWriteArrayList<>();
+    private final List<String> conversationHistory = new CopyOnWriteArrayList<>(); // Q&A pairs
+    private final Path envFile;
+    private final DocumentStore documentStore;
+    private volatile JobDescriptionStore jobDescriptionStore;
+    private volatile AnswerMode answerMode = AnswerMode.AUTO;
+
+    private volatile Provider provider = Provider.FREELLM;
+    private volatile String openaiKey;
+    private volatile String googleKey;
+    private volatile String deepgramKey;
+    private volatile String assemblyKey;
+    private volatile String freellmKey;
+    private volatile String freellm2Key; // second FreeLLMAPI instance
+    private volatile String claudeKey;   // Anthropic Claude
+    private volatile boolean llmBusy = false; // prevent overlapping requests
+    private volatile long lastDispatchTime = 0;
+
+    public LLMAnalyzer(BiConsumer<String, String> responseCallback, DocumentStore documentStore) {
+        this.responseCallback = responseCallback;
+        this.documentStore = documentStore;
+        this.http = new OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(90, TimeUnit.SECONDS)  // 90 sec for long coding answers
+                .connectionPool(new okhttp3.ConnectionPool(5, 2, TimeUnit.MINUTES))
+                .build();
+        this.envFile = Path.of(System.getProperty("user.home"), ".meeting-copilot", ".env");
+        loadKeys();
+    }
+
+    // ── Configuration ────────────────────────────────────────────────
+    public void setProvider(Provider p) { this.provider = p; }
+    public Provider getProvider() { return provider; }
+    public void setAnswerMode(AnswerMode mode) { this.answerMode = mode; }
+    public AnswerMode getAnswerMode() { return answerMode; }
+    public void setJobDescriptionStore(JobDescriptionStore jds) { this.jobDescriptionStore = jds; }
+    public void setOpenaiKey(String key) { this.openaiKey = key; saveKey("OPENAI_API_KEY", key); }
+    public void setGoogleKey(String key) { this.googleKey = key; saveKey("GOOGLE_API_KEY", key); }
+    public void setDeepgramKey(String key) { this.deepgramKey = key; saveKey("DEEPGRAM_API_KEY", key); }
+    public void setAssemblyKey(String key) { this.assemblyKey = key; saveKey("ASSEMBLYAI_API_KEY", key); }
+    public void setFreellmKey(String key) { this.freellmKey = key; saveKey("FREELLM_API_KEY", key); }
+    public void setFreellm2Key(String key) { this.freellm2Key = key; saveKey("FREELLM2_API_KEY", key); }
+    public void setClaudeKey(String key) { this.claudeKey = key; saveKey("CLAUDE_API_KEY", key); }
+    public String getOpenaiKey() { return openaiKey; }
+    public String getGoogleKey() { return googleKey; }
+    public String getDeepgramKey() { return deepgramKey; }
+    public String getAssemblyKey() { return assemblyKey; }
+    public String getFreellmKey() { return freellmKey; }
+    public String getFreellm2Key() { return freellm2Key; }
+    public String getClaudeKey() { return claudeKey; }
+
+    private void loadKeys() {
+        if (Files.exists(envFile)) {
+            try {
+                for (String line : Files.readAllLines(envFile)) {
+                    if (line.startsWith("OPENAI_API_KEY=")) openaiKey = line.substring("OPENAI_API_KEY=".length()).trim();
+                    else if (line.startsWith("GOOGLE_API_KEY=")) googleKey = line.substring("GOOGLE_API_KEY=".length()).trim();
+                    else if (line.startsWith("DEEPGRAM_API_KEY=")) deepgramKey = line.substring("DEEPGRAM_API_KEY=".length()).trim();
+                    else if (line.startsWith("ASSEMBLYAI_API_KEY=")) assemblyKey = line.substring("ASSEMBLYAI_API_KEY=".length()).trim();
+                    else if (line.startsWith("FREELLM_API_KEY=")) freellmKey = line.substring("FREELLM_API_KEY=".length()).trim();
+                    else if (line.startsWith("FREELLM2_API_KEY=")) freellm2Key = line.substring("FREELLM2_API_KEY=".length()).trim();
+                    else if (line.startsWith("CLAUDE_API_KEY=")) claudeKey = line.substring("CLAUDE_API_KEY=".length()).trim();
+                }
+            } catch (IOException ignored) {}
+        }
+        if (openaiKey == null) openaiKey = System.getenv("OPENAI_API_KEY");
+        if (googleKey == null) googleKey = System.getenv("GOOGLE_API_KEY");
+        if (deepgramKey == null) deepgramKey = System.getenv("DEEPGRAM_API_KEY");
+        // BUG-015 fix: add env fallback for assemblyKey and freellmKey
+        if (assemblyKey == null) assemblyKey = System.getenv("ASSEMBLYAI_API_KEY");
+        if (freellmKey == null) freellmKey = System.getenv("FREELLM_API_KEY");
+        if (claudeKey == null) claudeKey = System.getenv("CLAUDE_API_KEY");
+    }
+
+    private void saveKey(String name, String value) {
+        try {
+            Files.createDirectories(envFile.getParent());
+            Map<String, String> entries = new LinkedHashMap<>();
+            if (Files.exists(envFile)) {
+                for (String line : Files.readAllLines(envFile)) {
+                    String[] parts = line.split("=", 2);
+                    if (parts.length == 2) entries.put(parts[0], parts[1]);
+                }
+            }
+            entries.put(name, value);
+            Files.write(envFile, entries.entrySet().stream()
+                    .map(e -> e.getKey() + "=" + e.getValue()).collect(Collectors.toList()));
+        } catch (IOException ignored) {}
+    }
+
+    // ── Transcript + Question Detection ──────────────────────────────
+    private static final long DISPATCH_COOLDOWN_MS = 15000; // 15 sec — only for non-question summaries
+
+    public void addTranscript(String text) {
+        transcriptBuffer.add(text);
+        while (transcriptBuffer.size() > 15) transcriptBuffer.remove(0);
+
+        // Question detection — trigger IMMEDIATE analysis
+        if (isQuestion(text)) {
+            lastDispatchTime = System.currentTimeMillis();
+            lastQuestionText = text;
+            // Send ONLY the latest question text, not the full transcript history
+            // This prevents the AI from re-answering old questions
+            dispatch(text, true);
+            return;
+        }
+
+        // Regular analysis — only if no question was recently answered (15 sec)
+        long now = System.currentTimeMillis();
+        if (now - lastDispatchTime >= DISPATCH_COOLDOWN_MS && transcriptBuffer.size() >= 3) {
+            lastDispatchTime = now;
+            // Send last 3 segments only for summary
+            int start = Math.max(0, transcriptBuffer.size() - 3);
+            String recent = String.join("\n", transcriptBuffer.subList(start, transcriptBuffer.size()));
+            dispatch(recent, false);
+        }
+    }
+
+    public void analyzeNow(String question) {
+        String transcript = String.join("\n", transcriptBuffer);
+        if (!question.isEmpty()) {
+            transcript += "\n\n" + question;
+        }
+        dispatch(transcript, true);
+    }
+
+    public void clear() {
+        transcriptBuffer.clear();
+        conversationHistory.clear();
+    }
+
+    private boolean isQuestion(String text) {
+        if (text == null || text.length() < 8) return false;
+        if (text.contains("?")) return true;
+        return QUESTION_PATTERN.matcher(text.trim()).matches();
+    }
+
+    // ── Build dynamic user prompt ────────────────────────────────────
+    private String buildUserPrompt(String transcript, boolean isQuestion) {
+        // Recent conversation (last 5 exchanges)
+        String recentConvo = conversationHistory.isEmpty() ? "No previous exchanges." :
+                String.join("\n", conversationHistory.subList(
+                        Math.max(0, conversationHistory.size() - 10), conversationHistory.size()));
+
+        // Relevant document context
+        String docContext = documentStore.buildContext();
+        if (docContext.isEmpty()) docContext = "No additional documents loaded.";
+
+        // Job description context
+        if (jobDescriptionStore != null) {
+            String jdContext = jobDescriptionStore.buildContext();
+            if (!jdContext.isEmpty()) {
+                docContext += "\n" + jdContext;
+            }
+        }
+
+        String prompt = String.format(QUESTION_TEMPLATE, transcript, recentConvo, docContext);
+
+        // Append answer mode instruction
+        if (answerMode != null && answerMode != AnswerMode.AUTO && !answerMode.promptSuffix.isEmpty()) {
+            prompt += "\n\n" + answerMode.promptSuffix;
+        }
+
+        return prompt;
+    }
+
+    private void addToHistory(String question, String answer) {
+        conversationHistory.add("Q: " + question);
+        conversationHistory.add("A: " + (answer.length() > 200 ? answer.substring(0, 200) + "..." : answer));
+        while (conversationHistory.size() > 20) conversationHistory.remove(0);
+    }
+
+    // ── Dispatch ─────────────────────────────────────────────────────
+    private volatile String lastQuestionText = ""; // track what triggered the answer
+
+    private void dispatch(String transcript, boolean isQuestion) {
+        if (transcript.isBlank()) return;
+
+        // BUG-001 fix: For ALL mode, don't use llmBusy — let all providers run independently.
+        // For single-provider modes, use llmBusy to prevent overlapping requests.
+        if (provider != Provider.ALL) {
+            if (!isQuestion && llmBusy) return;
+            llmBusy = true;
+        }
+
+        switch (provider) {
+            case FREELLM -> {
+                if (freellmKey != null && !freellmKey.isEmpty())
+                    new Thread(() -> callFreeLLM(transcript, isQuestion), "LLM-FreeLLM").start();
+                else { responseCallback.accept("🚀 FreeLLM", "[No key. Click 🔑]"); llmBusy = false; }
+            }
+            case OLLAMA -> new Thread(() -> callOllama(transcript, isQuestion), "LLM-Ollama").start();
+            case OPENAI -> {
+                if (openaiKey != null && !openaiKey.isEmpty())
+                    new Thread(() -> callOpenAI(transcript, isQuestion), "LLM-OpenAI").start();
+                else { responseCallback.accept("🤖 ChatGPT", "[No API key. Click 🔑]"); llmBusy = false; }
+            }
+            case GOOGLE -> {
+                if (googleKey != null && !googleKey.isEmpty())
+                    new Thread(() -> callGemini(transcript, isQuestion), "LLM-Gemini").start();
+                else { responseCallback.accept("💎 Gemini", "[No API key. Click 🔑]"); llmBusy = false; }
+            }
+            case CLAUDE -> {
+                if (claudeKey != null && !claudeKey.isEmpty())
+                    new Thread(() -> callClaude(transcript, isQuestion), "LLM-Claude").start();
+                else { responseCallback.accept("🟣 Claude", "[No API key. Click 🔑]"); llmBusy = false; }
+            }
+            case ALL -> {
+                // BUG-001 fix: each provider runs independently, no llmBusy gating
+                if (freellmKey != null && !freellmKey.isEmpty())
+                    new Thread(() -> callFreeLLMNoLock(transcript, isQuestion), "LLM-FreeLLM").start();
+                new Thread(() -> callOllamaNoLock(transcript, isQuestion), "LLM-Ollama").start();
+                if (openaiKey != null && !openaiKey.isEmpty())
+                    new Thread(() -> callOpenAINoLock(transcript, isQuestion), "LLM-OpenAI").start();
+                if (googleKey != null && !googleKey.isEmpty())
+                    new Thread(() -> callGeminiNoLock(transcript, isQuestion), "LLM-Gemini").start();
+                if (claudeKey != null && !claudeKey.isEmpty())
+                    new Thread(() -> callClaudeNoLock(transcript, isQuestion), "LLM-Claude").start();
+            }
+        }
+    }
+
+    // ── No-lock variants for ALL mode (BUG-001) ─────────────────────
+    private void callFreeLLMNoLock(String transcript, boolean isQuestion) {
+        try { callFreeLLMInternal(transcript, isQuestion); } catch (Exception ignored) {}
+    }
+    private void callOllamaNoLock(String transcript, boolean isQuestion) {
+        try { callOllamaInternal(transcript, isQuestion); } catch (Exception ignored) {}
+    }
+    private void callOpenAINoLock(String transcript, boolean isQuestion) {
+        try { callOpenAIInternal(transcript, isQuestion); } catch (Exception ignored) {}
+    }
+    private void callGeminiNoLock(String transcript, boolean isQuestion) {
+        try { callGeminiInternal(transcript, isQuestion); } catch (Exception ignored) {}
+    }
+    private void callClaudeNoLock(String transcript, boolean isQuestion) {
+        try { callClaudeInternal(transcript, isQuestion); } catch (Exception ignored) {}
+    }
+
+    private boolean isCodingQuestion(String text) {
+        if (text == null) return false;
+        String lower = text.toLowerCase();
+        return lower.contains("write") || lower.contains("code") || lower.contains("implement")
+                || lower.contains("program") || lower.contains("function") || lower.contains("class")
+                || lower.contains("algorithm") || lower.contains("sql") || lower.contains("query")
+                || lower.contains("design a") || lower.contains("system design");
+    }
+
+    // ── Screen Analysis (Vision) ────────────────────────────────────
+    public void analyzeScreen(String base64Image, String userQuestion) {
+        final String userQ = (userQuestion != null) ? userQuestion : "";
+        new Thread(() -> {
+            String screenPrompt = (!userQ.isEmpty())
+                    ? userQ
+                    : "Read the screen. If there's a coding question, provide the complete solution. If there's text/question, answer it. If there's code with errors, fix it.";
+
+            String recentConvo = conversationHistory.isEmpty() ? "" :
+                    String.join("\n", conversationHistory.subList(
+                            Math.max(0, conversationHistory.size() - 6), conversationHistory.size()));
+
+            String textPrompt = "SCREEN CAPTURE from live interview. Read the screen and answer.\n"
+                    + "If there is a coding problem: provide the COMPLETE, RUNNABLE Java code solution. Do NOT stop mid-code.\n"
+                    + "If there is text/question: answer it directly.\n"
+                    + "NEVER show your thinking process. NEVER output reasoning steps. Just the final answer.\n"
+                    + (userQ.isEmpty() ? "" : "User question: " + userQ + "\n")
+                    + (recentConvo.isEmpty() ? "" : "\nRecent conversation:\n" + recentConvo);
+
+            // Try providers in order: current provider → Gemini → OpenAI → Claude → FreeLLM
+            boolean sent = false;
+
+            // 1. Try Gemini (native vision support, free)
+            if (!sent && googleKey != null && !googleKey.isEmpty()) {
+                sent = analyzeScreenWithGemini(base64Image, textPrompt);
+            }
+
+            // 2. Try OpenAI (GPT-4o supports vision)
+            if (!sent && openaiKey != null && !openaiKey.isEmpty()) {
+                sent = analyzeScreenWithOpenAI(base64Image, textPrompt);
+            }
+
+            // 3. Try Claude (supports vision)
+            if (!sent && claudeKey != null && !claudeKey.isEmpty()) {
+                sent = analyzeScreenWithClaude(base64Image, textPrompt);
+            }
+
+            // 4. Try FreeLLMAPI
+            if (!sent && freellmKey != null && !freellmKey.isEmpty()) {
+                sent = analyzeScreenWithFreeLLM(base64Image, textPrompt);
+            }
+
+            if (!sent) {
+                responseCallback.accept("📸 Screen", "[No API key available for vision. Click 🔑 to set up Gemini, OpenAI, Claude, or FreeLLM key.]");
+            }
+        }, "Vision-Analyze").start();
+    }
+
+    private boolean analyzeScreenWithGemini(String base64Image, String textPrompt) {
+        try {
+            JsonObject body = new JsonObject();
+            // system_instruction
+            JsonObject sysInstr = new JsonObject();
+            JsonArray sysParts = new JsonArray();
+            JsonObject sysPart = new JsonObject();
+            sysPart.addProperty("text", SYSTEM_PROMPT);
+            sysParts.add(sysPart);
+            sysInstr.add("parts", sysParts);
+            body.add("system_instruction", sysInstr);
+
+            // contents with image
+            JsonArray contents = new JsonArray();
+            JsonObject content = new JsonObject();
+            JsonArray parts = new JsonArray();
+            // Text part
+            JsonObject tPart = new JsonObject();
+            tPart.addProperty("text", textPrompt);
+            parts.add(tPart);
+            // Image part
+            JsonObject iPart = new JsonObject();
+            JsonObject inlineData = new JsonObject();
+            inlineData.addProperty("mime_type", "image/png");
+            inlineData.addProperty("data", base64Image);
+            iPart.add("inline_data", inlineData);
+            parts.add(iPart);
+            content.add("parts", parts);
+            contents.add(content);
+            body.add("contents", contents);
+
+            JsonObject config = new JsonObject();
+            config.addProperty("temperature", 0.3);
+            config.addProperty("maxOutputTokens", 2000);
+            body.add("generationConfig", config);
+
+            // Use gemini-2.0-flash for vision (supports images)
+            String visionUrl = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" + googleKey;
+            Request req = new Request.Builder().url(visionUrl)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    if (resp.isSuccessful()) {
+                        JsonArray candidates = data.getAsJsonArray("candidates");
+                        if (candidates != null && candidates.size() > 0) {
+                            JsonObject contentObj = candidates.get(0).getAsJsonObject().getAsJsonObject("content");
+                            JsonArray respParts = contentObj != null ? contentObj.getAsJsonArray("parts") : null;
+                            if (respParts != null) {
+                                StringBuilder sb = new StringBuilder();
+                                for (var rp : respParts) {
+                                    JsonObject rpObj = rp.getAsJsonObject();
+                                    if (rpObj != null && rpObj.has("text")) sb.append(rpObj.get("text").getAsString());
+                                }
+                                String answer = sb.toString().trim();
+                                if (!answer.isEmpty()) {
+                                    responseCallback.accept("📸 Screen ⚡", answer);
+                                    addToHistory("[Screen capture analyzed]", answer);
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("[Vision-Gemini] Failed: " + e.getMessage());
+        }
+        return false;
+    }
+
+    private boolean analyzeScreenWithOpenAI(String base64Image, String textPrompt) {
+        try {
+            JsonObject body = new JsonObject();
+            body.addProperty("model", "gpt-4o-mini");
+            body.addProperty("max_tokens", 2000);
+            JsonArray messages = new JsonArray();
+            JsonObject sys = new JsonObject(); sys.addProperty("role", "system"); sys.addProperty("content", SYSTEM_PROMPT); messages.add(sys);
+            JsonObject usr = new JsonObject(); usr.addProperty("role", "user");
+            JsonArray contentArr = new JsonArray();
+            JsonObject textObj = new JsonObject(); textObj.addProperty("type", "text"); textObj.addProperty("text", textPrompt); contentArr.add(textObj);
+            JsonObject imgObj = new JsonObject(); imgObj.addProperty("type", "image_url");
+            JsonObject imgUrl = new JsonObject(); imgUrl.addProperty("url", "data:image/png;base64," + base64Image); imgObj.add("image_url", imgUrl);
+            contentArr.add(imgObj);
+            usr.add("content", contentArr);
+            messages.add(usr);
+            body.add("messages", messages);
+
+            Request req = new Request.Builder().url(OPENAI_URL)
+                    .addHeader("Authorization", "Bearer " + openaiKey)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null && resp.isSuccessful()) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    JsonArray choices = data.getAsJsonArray("choices");
+                    if (choices != null && choices.size() > 0) {
+                        JsonObject msg = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+                        if (msg != null && msg.has("content")) {
+                            String answer = msg.get("content").getAsString().trim();
+                            if (!answer.isEmpty()) {
+                                responseCallback.accept("📸 Screen ⚡", answer);
+                                addToHistory("[Screen capture analyzed]", answer);
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("[Vision-OpenAI] Failed: " + e.getMessage());
+        }
+        return false;
+    }
+
+    private boolean analyzeScreenWithClaude(String base64Image, String textPrompt) {
+        try {
+            JsonObject body = new JsonObject();
+            body.addProperty("model", CLAUDE_MODEL);
+            body.addProperty("max_tokens", 2000);
+            body.addProperty("system", SYSTEM_PROMPT);
+            JsonArray messages = new JsonArray();
+            JsonObject usr = new JsonObject(); usr.addProperty("role", "user");
+            JsonArray contentArr = new JsonArray();
+            // Image block (Claude format)
+            JsonObject imgBlock = new JsonObject();
+            imgBlock.addProperty("type", "image");
+            JsonObject source = new JsonObject();
+            source.addProperty("type", "base64");
+            source.addProperty("media_type", "image/png");
+            source.addProperty("data", base64Image);
+            imgBlock.add("source", source);
+            contentArr.add(imgBlock);
+            // Text block
+            JsonObject textBlock = new JsonObject();
+            textBlock.addProperty("type", "text");
+            textBlock.addProperty("text", textPrompt);
+            contentArr.add(textBlock);
+            usr.add("content", contentArr);
+            messages.add(usr);
+            body.add("messages", messages);
+
+            Request req = new Request.Builder().url(CLAUDE_URL)
+                    .addHeader("x-api-key", claudeKey)
+                    .addHeader("anthropic-version", CLAUDE_API_VERSION)
+                    .addHeader("content-type", "application/json")
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null && resp.isSuccessful()) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    JsonArray contentResp = data.getAsJsonArray("content");
+                    if (contentResp != null && contentResp.size() > 0) {
+                        StringBuilder sb = new StringBuilder();
+                        for (var block : contentResp) {
+                            JsonObject b = block.getAsJsonObject();
+                            if (b != null && "text".equals(b.has("type") ? b.get("type").getAsString() : "")) {
+                                if (b.has("text")) sb.append(b.get("text").getAsString());
+                            }
+                        }
+                        String answer = sb.toString().trim();
+                        if (!answer.isEmpty()) {
+                            responseCallback.accept("📸 Screen ⚡", answer);
+                            addToHistory("[Screen capture analyzed]", answer);
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("[Vision-Claude] Failed: " + e.getMessage());
+        }
+        return false;
+    }
+
+    private boolean analyzeScreenWithFreeLLM(String base64Image, String textPrompt) {
+        try {
+            JsonObject body = new JsonObject();
+            body.addProperty("model", FREELLM_VISION_MODEL);
+            body.addProperty("max_tokens", 2000);
+            body.addProperty("temperature", 0.3);
+            JsonArray messages = new JsonArray();
+            JsonObject sys = new JsonObject(); sys.addProperty("role", "system"); sys.addProperty("content", SYSTEM_PROMPT); messages.add(sys);
+            JsonObject usr = new JsonObject(); usr.addProperty("role", "user");
+            JsonArray contentArr = new JsonArray();
+            JsonObject textObj = new JsonObject(); textObj.addProperty("type", "text"); textObj.addProperty("text", textPrompt); contentArr.add(textObj);
+            JsonObject imgObj = new JsonObject(); imgObj.addProperty("type", "image_url");
+            JsonObject imgUrl = new JsonObject(); imgUrl.addProperty("url", "data:image/png;base64," + base64Image); imgObj.add("image_url", imgUrl);
+            contentArr.add(imgObj);
+            usr.add("content", contentArr);
+            messages.add(usr);
+            body.add("messages", messages);
+
+            Request req = new Request.Builder().url(FREELLM_URL)
+                    .addHeader("Authorization", "Bearer " + freellmKey)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null && resp.isSuccessful()) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    JsonArray choices = data.getAsJsonArray("choices");
+                    if (choices != null && choices.size() > 0) {
+                        JsonObject msg = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+                        if (msg != null && msg.has("content")) {
+                            String answer = msg.get("content").getAsString().trim();
+                            if (!answer.isEmpty()) {
+                                responseCallback.accept("📸 Screen ⚡", answer);
+                                addToHistory("[Screen capture analyzed]", answer);
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            System.err.println("[Vision-FreeLLM] Failed: " + e.getMessage());
+        }
+        return false;
+    }
+
+    // ── FreeLLMAPI (Unlimited, local gateway) ───────────────────────
+    private void callFreeLLM(String transcript, boolean isQuestion) {
+        try { callFreeLLMInternal(transcript, isQuestion); }
+        finally { llmBusy = false; }
+    }
+
+    private void callFreeLLMInternal(String transcript, boolean isQuestion) {
+        // Try primary (port 3001), failover to secondary (port 3002)
+        try {
+            callFreeLLMWithUrl(FREELLM_URL, freellmKey, transcript, isQuestion);
+        } catch (Exception e1) {
+            // Primary failed — try secondary if configured
+            if (freellm2Key != null && !freellm2Key.isEmpty()) {
+                try {
+                    callFreeLLMWithUrl(FREELLM2_URL, freellm2Key, transcript, isQuestion);
+                } catch (Exception e2) {
+                    responseCallback.accept("🚀 FreeLLM", "[Both instances failed: " + e1.getMessage() + "]");
+                }
+            } else {
+                if (e1 instanceof java.net.ConnectException) {
+                    responseCallback.accept("🚀 FreeLLM", "[Not running. Start: docker compose up -d in ~/freellmapi]");
+                } else {
+                    responseCallback.accept("🚀 FreeLLM", "[Error: " + e1.getMessage() + "]");
+                }
+            }
+        }
+    }
+
+    private void callFreeLLMWithUrl(String url, String key, String transcript, boolean isQuestion) throws Exception {
+        if (key == null || key.isEmpty()) throw new Exception("No API key");
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+        int tokens = isCodingQuestion(transcript) ? 4000 : 800;
+        // Use Fusion for questions (best quality), Fast for regular summaries (speed)
+        String model = isQuestion ? FREELLM_MODEL : FREELLM_FAST_MODEL;
+        JsonObject body = new JsonObject();
+        body.addProperty("model", model);
+        body.addProperty("max_tokens", tokens);
+        body.addProperty("temperature", 0.3);
+        JsonArray messages = new JsonArray();
+        JsonObject sys = new JsonObject(); sys.addProperty("role", "system"); sys.addProperty("content", SYSTEM_PROMPT); messages.add(sys);
+        JsonObject usr = new JsonObject(); usr.addProperty("role", "user"); usr.addProperty("content", userPrompt); messages.add(usr);
+        body.add("messages", messages);
+
+        try {
+            Request req = new Request.Builder().url(url)
+                    .addHeader("Authorization", "Bearer " + key)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    if (resp.isSuccessful()) {
+                        // BUG-026 fix: null checks before chaining
+                        JsonArray choices = data.getAsJsonArray("choices");
+                        if (choices != null && choices.size() > 0) {
+                            JsonObject firstChoice = choices.get(0).getAsJsonObject();
+                            JsonObject message = firstChoice != null ? firstChoice.getAsJsonObject("message") : null;
+                            if (message != null && message.has("content")) {
+                                String answer = message.get("content").getAsString().trim();
+                                if (!answer.isEmpty() && !answer.equals("...")) {
+                                    String qLabel = isQuestion && !lastQuestionText.isEmpty()
+                                            ? "❓ " + lastQuestionText.substring(0, Math.min(60, lastQuestionText.length())) + "...\n\n"
+                                            : "";
+                                    responseCallback.accept(isQuestion ? "🚀 FreeLLM ⚡" : "🚀 FreeLLM", qLabel + answer);
+                                    addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
+                                }
+                            }
+                        }
+                    } else {
+                        String msg = data.has("error") && data.getAsJsonObject("error") != null
+                                ? data.getAsJsonObject("error").get("message").getAsString() : "HTTP " + resp.code();
+                        responseCallback.accept("🚀 FreeLLM", "[" + msg + "]");
+                    }
+                }
+            }
+        } catch (java.net.ConnectException e) {
+            throw e; // let caller handle failover
+        } catch (Exception e) {
+            throw e; // let caller handle failover
+        }
+    }
+
+    // ── Ollama ───────────────────────────────────────────────────────
+    private void callOllama(String transcript, boolean isQuestion) {
+        try { callOllamaInternal(transcript, isQuestion); }
+        finally { llmBusy = false; }
+    }
+
+    private void callOllamaInternal(String transcript, boolean isQuestion) {
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+        JsonObject body = new JsonObject();
+        body.addProperty("model", OLLAMA_MODEL);
+        body.addProperty("system", SYSTEM_PROMPT);
+        body.addProperty("prompt", userPrompt);
+        body.addProperty("stream", false);
+        JsonObject options = new JsonObject();
+        options.addProperty("temperature", 0.3);
+        options.addProperty("num_predict", 1000);
+        body.add("options", options);
+
+        try {
+            Request req = new Request.Builder().url(OLLAMA_URL)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.isSuccessful() && resp.body() != null) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    String answer = data.has("response") ? data.get("response").getAsString().trim() : "";
+                    if (!answer.isEmpty() && !answer.equals("...")) {
+                        responseCallback.accept(isQuestion ? "🦙 Ollama ⚡" : "🦙 Ollama", answer);
+                        addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
+                    }
+                }
+            }
+        } catch (java.net.ConnectException e) {
+            responseCallback.accept("🦙 Ollama", "[Not running. Start: ollama serve]");
+        } catch (Exception e) {
+            responseCallback.accept("🦙 Ollama", "[Error: " + e.getMessage() + "]");
+        }
+    }
+
+    // ── OpenAI ───────────────────────────────────────────────────────
+    private void callOpenAI(String transcript, boolean isQuestion) {
+        try { callOpenAIInternal(transcript, isQuestion); }
+        finally { llmBusy = false; }
+    }
+
+    private void callOpenAIInternal(String transcript, boolean isQuestion) {
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+        JsonObject body = new JsonObject();
+        body.addProperty("model", OPENAI_MODEL);
+        body.addProperty("max_tokens", 2000);
+        body.addProperty("temperature", 0.3);
+        JsonArray messages = new JsonArray();
+        JsonObject sys = new JsonObject(); sys.addProperty("role", "system"); sys.addProperty("content", SYSTEM_PROMPT); messages.add(sys);
+        JsonObject usr = new JsonObject(); usr.addProperty("role", "user"); usr.addProperty("content", userPrompt); messages.add(usr);
+        body.add("messages", messages);
+
+        try {
+            Request req = new Request.Builder().url(OPENAI_URL)
+                    .addHeader("Authorization", "Bearer " + openaiKey)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    if (resp.isSuccessful()) {
+                        // BUG-026 fix: null checks before chaining
+                        JsonArray choices = data.getAsJsonArray("choices");
+                        if (choices != null && choices.size() > 0) {
+                            JsonObject firstChoice = choices.get(0).getAsJsonObject();
+                            JsonObject message = firstChoice != null ? firstChoice.getAsJsonObject("message") : null;
+                            if (message != null && message.has("content")) {
+                                String answer = message.get("content").getAsString().trim();
+                                if (!answer.isEmpty() && !answer.equals("...")) {
+                                    responseCallback.accept(isQuestion ? "🤖 ChatGPT ⚡" : "🤖 ChatGPT", answer);
+                                    addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
+                                }
+                            }
+                        }
+                    } else if (resp.code() == 429) {
+                        responseCallback.accept("🤖 ChatGPT", "[Rate limited — switch to Gemini]");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            responseCallback.accept("🤖 ChatGPT", "[Error: " + e.getMessage() + "]");
+        }
+    }
+
+    // ── Gemini ───────────────────────────────────────────────────────
+    private void callGemini(String transcript, boolean isQuestion) {
+        try { callGeminiInternal(transcript, isQuestion); }
+        finally { llmBusy = false; }
+    }
+
+    private void callGeminiInternal(String transcript, boolean isQuestion) {
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+
+        JsonObject body = new JsonObject();
+
+        // system_instruction
+        JsonObject sysInstr = new JsonObject();
+        JsonArray sysParts = new JsonArray();
+        JsonObject sysPart = new JsonObject();
+        sysPart.addProperty("text", SYSTEM_PROMPT);
+        sysParts.add(sysPart);
+        sysInstr.add("parts", sysParts);
+        body.add("system_instruction", sysInstr);
+
+        // contents (user message)
+        JsonArray contents = new JsonArray();
+        JsonObject content = new JsonObject();
+        JsonArray parts = new JsonArray();
+        JsonObject part = new JsonObject();
+        part.addProperty("text", userPrompt);
+        parts.add(part);
+        content.add("parts", parts);
+        contents.add(content);
+        body.add("contents", contents);
+
+        // config
+        JsonObject config = new JsonObject();
+        config.addProperty("temperature", 0.3);
+        config.addProperty("maxOutputTokens", 1000);
+        body.add("generationConfig", config);
+
+        try {
+            Request req = new Request.Builder().url(GEMINI_URL + "?key=" + googleKey)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    if (resp.isSuccessful()) {
+                        // BUG-026 fix: null checks before chaining
+                        JsonArray candidates = data.getAsJsonArray("candidates");
+                        if (candidates != null && candidates.size() > 0) {
+                            JsonObject firstCandidate = candidates.get(0).getAsJsonObject();
+                            JsonObject contentObj = firstCandidate != null ? firstCandidate.getAsJsonObject("content") : null;
+                            JsonArray respParts = contentObj != null ? contentObj.getAsJsonArray("parts") : null;
+                            if (respParts != null) {
+                                StringBuilder sb = new StringBuilder();
+                                for (var rp : respParts) {
+                                    JsonObject rpObj = rp.getAsJsonObject();
+                                    if (rpObj != null && rpObj.has("text"))
+                                        sb.append(rpObj.get("text").getAsString());
+                                }
+                                String answer = sb.toString().trim();
+                                if (!answer.isEmpty() && !answer.equals("...")) {
+                                    responseCallback.accept(isQuestion ? "💎 Gemini ⚡" : "💎 Gemini", answer);
+                                    addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
+                                }
+                            }
+                        }
+                    } else {
+                        String msg = data.has("error") && data.getAsJsonObject("error") != null
+                                ? data.getAsJsonObject("error").get("message").getAsString() : "HTTP " + resp.code();
+                        responseCallback.accept("💎 Gemini", "[" + msg + "]");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            responseCallback.accept("💎 Gemini", "[Error: " + e.getMessage() + "]");
+        }
+    }
+
+    // ── Claude (Anthropic) ──────────────────────────────────────────
+    private void callClaude(String transcript, boolean isQuestion) {
+        try { callClaudeInternal(transcript, isQuestion); }
+        finally { llmBusy = false; }
+    }
+
+    private void callClaudeInternal(String transcript, boolean isQuestion) {
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+        int tokens = isCodingQuestion(transcript) ? 4000 : 1000;
+
+        // Anthropic Messages API format
+        JsonObject body = new JsonObject();
+        body.addProperty("model", CLAUDE_MODEL);
+        body.addProperty("max_tokens", tokens);
+        body.addProperty("temperature", 0.3);
+        body.addProperty("system", SYSTEM_PROMPT);
+
+        JsonArray messages = new JsonArray();
+        JsonObject usr = new JsonObject();
+        usr.addProperty("role", "user");
+        usr.addProperty("content", userPrompt);
+        messages.add(usr);
+        body.add("messages", messages);
+
+        try {
+            Request req = new Request.Builder().url(CLAUDE_URL)
+                    .addHeader("x-api-key", claudeKey)
+                    .addHeader("anthropic-version", CLAUDE_API_VERSION)
+                    .addHeader("content-type", "application/json")
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    if (resp.isSuccessful()) {
+                        // Claude returns { content: [ { type: "text", text: "..." } ] }
+                        JsonArray contentArr = data.getAsJsonArray("content");
+                        if (contentArr != null && contentArr.size() > 0) {
+                            StringBuilder sb = new StringBuilder();
+                            for (var block : contentArr) {
+                                JsonObject blockObj = block.getAsJsonObject();
+                                if (blockObj != null && "text".equals(blockObj.has("type") ? blockObj.get("type").getAsString() : "")) {
+                                    if (blockObj.has("text")) sb.append(blockObj.get("text").getAsString());
+                                }
+                            }
+                            String answer = sb.toString().trim();
+                            if (!answer.isEmpty() && !answer.equals("...")) {
+                                responseCallback.accept(isQuestion ? "🟣 Claude ⚡" : "🟣 Claude", answer);
+                                addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
+                            }
+                        }
+                    } else if (resp.code() == 429) {
+                        responseCallback.accept("🟣 Claude", "[Rate limited — try again shortly]");
+                    } else {
+                        // Anthropic error format: { error: { type: "...", message: "..." } }
+                        String msg = data.has("error") && data.getAsJsonObject("error") != null
+                                ? data.getAsJsonObject("error").get("message").getAsString() : "HTTP " + resp.code();
+                        responseCallback.accept("🟣 Claude", "[" + msg + "]");
+                    }
+                }
+            }
+        } catch (Exception e) {
+            responseCallback.accept("🟣 Claude", "[Error: " + e.getMessage() + "]");
+        }
+    }
+}

@@ -1,0 +1,25 @@
+# Java
+build/
+.gradle/
+bin/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Node.js (FreeLLMAPI)
+freellmapi/node_modules/
+freellmapi/.env
+freellmapi/data/
+freellmapi/logs/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# App data
+.meeting-copilot/
+
+# Keys — never commit
+KEYS.md
