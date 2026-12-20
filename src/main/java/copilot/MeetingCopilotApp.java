@@ -444,6 +444,12 @@ public class MeetingCopilotApp extends JFrame {
         aScroll.getViewport().setOpaque(false);
         aScroll.setBorder(null);
         aPanel.add(aScroll, BorderLayout.CENTER);
+
+        // Suggestion buttons holder (always present, populated dynamically)
+        suggestionHolder = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
+        suggestionHolder.setOpaque(false);
+        aPanel.add(suggestionHolder, BorderLayout.SOUTH);
+
         center.add(aPanel);
 
         return center;
@@ -1203,25 +1209,22 @@ public class MeetingCopilotApp extends JFrame {
     /**
      * Show follow-up suggestion buttons below the answer panel.
      */
-    private JPanel suggestionPanel; // reusable panel for suggestion buttons
+    private JPanel suggestionHolder; // fixed container that always exists in the layout
 
     private void showSuggestionButtons(String suggestionsText) {
         String[] suggestions = suggestionsText.split("\\|");
         if (suggestions.length == 0) return;
 
         SwingUtilities.invokeLater(() -> {
-            // Remove old suggestion panel if exists
-            if (suggestionPanel != null) {
-                suggestionPanel.getParent().remove(suggestionPanel);
-            }
+            if (suggestionHolder == null) return;
 
-            suggestionPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
-            suggestionPanel.setOpaque(false);
+            // Clear old buttons
+            suggestionHolder.removeAll();
 
             JLabel label = new JLabel("Follow-up:");
             label.setForeground(FG_DIM);
             label.setFont(new Font("SansSerif", Font.ITALIC, 10));
-            suggestionPanel.add(label);
+            suggestionHolder.add(label);
 
             for (String suggestion : suggestions) {
                 String q = suggestion.trim();
@@ -1234,7 +1237,6 @@ public class MeetingCopilotApp extends JFrame {
                         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                         g2.setColor(getModel().isRollover() ? new Color(80, 70, 120, 200) : new Color(50, 45, 80, 180));
                         g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
-                        // Border
                         g2.setColor(new Color(PURPLE.getRed(), PURPLE.getGreen(), PURPLE.getBlue(), 80));
                         g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
                         g2.dispose();
@@ -1250,29 +1252,17 @@ public class MeetingCopilotApp extends JFrame {
                 btn.setMargin(new Insets(3, 8, 3, 8));
                 btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                 btn.addActionListener(e -> {
-                    // Send this suggestion as a question to the AI
                     appendAnalysis("❓ You", q, BLUE);
                     analyzer.analyzeNow(q);
-                    // Remove suggestion buttons after clicking
-                    if (suggestionPanel != null && suggestionPanel.getParent() != null) {
-                        suggestionPanel.getParent().remove(suggestionPanel);
-                        suggestionPanel.getParent().revalidate();
-                        suggestionPanel.getParent().repaint();
-                    }
+                    suggestionHolder.removeAll();
+                    suggestionHolder.revalidate();
+                    suggestionHolder.repaint();
                 });
-                suggestionPanel.add(btn);
+                suggestionHolder.add(btn);
             }
 
-            // Add the suggestion panel below the answer pane (inside center panel)
-            Container answerParent = analysisPane.getParent(); // scroll viewport
-            while (answerParent != null && !(answerParent.getLayout() instanceof BorderLayout)) {
-                answerParent = answerParent.getParent();
-            }
-            if (answerParent != null) {
-                answerParent.add(suggestionPanel, BorderLayout.SOUTH);
-                answerParent.revalidate();
-                answerParent.repaint();
-            }
+            suggestionHolder.revalidate();
+            suggestionHolder.repaint();
         });
     }
 
