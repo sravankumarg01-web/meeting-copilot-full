@@ -11,6 +11,8 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -18,6 +20,7 @@ import java.util.stream.Collectors;
 public class LLMAnalyzer {
 
     public enum Provider {
+        SMART("⚡ Smart (Fast + Best)"),
         FREELLM("FreeLLMAPI (Fusion — Best)"),
         FREELLM_FAST("FreeLLMAPI (Fast)"),
         FREELLM2("FreeLLMAPI-2 (Backup)"),
@@ -315,6 +318,12 @@ These should be realistic follow-up questions related to your answer. Keep each 
         }
 
         switch (provider) {
+            case SMART -> {
+                // Smart mode: fire all available providers in parallel,
+                // show the FIRST response instantly, then upgrade if better one arrives
+                llmBusy = false; // let all run independently
+                dispatchSmart(transcript, isQuestion);
+            }
             case FREELLM -> {
                 if (freellmKey != null && !freellmKey.isEmpty())
                     new Thread(() -> callFreeLLM(transcript, isQuestion), "LLM-FreeLLM").start();
@@ -371,6 +380,196 @@ These should be realistic follow-up questions related to your answer. Keep each 
     }
     private void callClaudeNoLock(String transcript, boolean isQuestion) {
         try { callClaudeInternal(transcript, isQuestion); } catch (Exception ignored) {}
+    }
+
+    // ── Smart Mode: fast first, then upgrade ─────────────────────────
+    // Fires all configured providers in parallel. The FIRST response is shown immediately.
+    // If a "better" (longer, from fusion) response arrives later, it replaces the first one.
+
+    private volatile long smartRequestId = 0; // track which request we're on
+
+    private void dispatchSmart(String transcript, boolean isQuestion) {
+        long thisRequestId = ++smartRequestId;
+        AtomicBoolean firstResponseSent = new AtomicBoolean(false);
+        AtomicReference<String> bestAnswer = new AtomicReference<>("");
+
+        // Callback wrapper: first response shows immediately, later ones upgrade
+        BiConsumer<String, String> smartCallback = (providerLabel, answer) -> {
+            if (thisRequestId != smartRequestId) return; // stale request
+            if (answer == null || answer.isBlank() || answer.startsWith("[")) return; // skip errors
+
+            if (firstResponseSent.compareAndSet(false, true)) {
+                // FIRST response — show immediately
+                responseCallback.accept("⚡ " + providerLabel, answer);
+                bestAnswer.set(answer);
+                addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
+            } else {
+                // Later response — only show if significantly better (longer = more detailed)
+                String current = bestAnswer.get();
+                if (answer.length() > current.length() * 1.3) {
+                    // This answer is 30%+ longer — likely better quality
+                    bestAnswer.set(answer);
+                    responseCallback.accept("✨ Better answer (" + providerLabel + ")", answer);
+                }
+            }
+        };
+
+        // Fire all available providers in parallel
+        // Fast providers first (Gemini, FreeLLM-fast), then slow (Fusion, Claude)
+        if (googleKey != null && !googleKey.isEmpty()) {
+            new Thread(() -> {
+                try { callGeminiWithCallback(transcript, isQuestion, smartCallback); } catch (Exception ignored) {}
+            }, "Smart-Gemini").start();
+        }
+        if (freellmKey != null && !freellmKey.isEmpty()) {
+            // Fast single model
+            new Thread(() -> {
+                try { callFreeLLMWithCallback(transcript, isQuestion, false, smartCallback); } catch (Exception ignored) {}
+            }, "Smart-FreeLLM-Fast").start();
+            // Fusion (slow but best quality) — will arrive later as upgrade
+            new Thread(() -> {
+                try { callFreeLLMWithCallback(transcript, isQuestion, true, smartCallback); } catch (Exception ignored) {}
+            }, "Smart-FreeLLM-Fusion").start();
+        }
+        if (openaiKey != null && !openaiKey.isEmpty()) {
+            new Thread(() -> {
+                try { callOpenAIWithCallback(transcript, isQuestion, smartCallback); } catch (Exception ignored) {}
+            }, "Smart-OpenAI").start();
+        }
+        if (claudeKey != null && !claudeKey.isEmpty()) {
+            new Thread(() -> {
+                try { callClaudeWithCallback(transcript, isQuestion, smartCallback); } catch (Exception ignored) {}
+            }, "Smart-Claude").start();
+        }
+    }
+
+    // ── Smart mode provider wrappers ─────────────────────────────────
+
+    private void callGeminiWithCallback(String transcript, boolean isQuestion, BiConsumer<String, String> callback) {
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+        JsonObject body = new JsonObject();
+        JsonObject sysInstr = new JsonObject();
+        JsonArray sysParts = new JsonArray();
+        JsonObject sysPart = new JsonObject(); sysPart.addProperty("text", SYSTEM_PROMPT); sysParts.add(sysPart);
+        sysInstr.add("parts", sysParts); body.add("system_instruction", sysInstr);
+        JsonArray contents = new JsonArray();
+        JsonObject content = new JsonObject(); JsonArray parts = new JsonArray();
+        JsonObject part = new JsonObject(); part.addProperty("text", userPrompt); parts.add(part);
+        content.add("parts", parts); contents.add(content); body.add("contents", contents);
+        JsonObject config = new JsonObject(); config.addProperty("temperature", 0.3); config.addProperty("maxOutputTokens", 1000);
+        body.add("generationConfig", config);
+        try {
+            Request req = new Request.Builder().url(GEMINI_URL + "?key=" + googleKey)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null && resp.isSuccessful()) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    JsonArray candidates = data.getAsJsonArray("candidates");
+                    if (candidates != null && candidates.size() > 0) {
+                        JsonObject contentObj = candidates.get(0).getAsJsonObject().getAsJsonObject("content");
+                        JsonArray respParts = contentObj != null ? contentObj.getAsJsonArray("parts") : null;
+                        if (respParts != null) {
+                            StringBuilder sb = new StringBuilder();
+                            for (var rp : respParts) { JsonObject rpObj = rp.getAsJsonObject(); if (rpObj.has("text")) sb.append(rpObj.get("text").getAsString()); }
+                            String answer = sb.toString().trim();
+                            if (!answer.isEmpty()) callback.accept("Gemini", answer);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void callFreeLLMWithCallback(String transcript, boolean isQuestion, boolean useFusion, BiConsumer<String, String> callback) {
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+        String model = useFusion ? FREELLM_MODEL : FREELLM_FAST_MODEL;
+        String label = useFusion ? "FreeLLM Fusion" : "FreeLLM Fast";
+        int tokens = isCodingQuestion(transcript) ? 4000 : 800;
+        JsonObject body = new JsonObject();
+        body.addProperty("model", model); body.addProperty("max_tokens", tokens); body.addProperty("temperature", 0.3);
+        JsonArray messages = new JsonArray();
+        JsonObject sys = new JsonObject(); sys.addProperty("role", "system"); sys.addProperty("content", SYSTEM_PROMPT); messages.add(sys);
+        JsonObject usr = new JsonObject(); usr.addProperty("role", "user"); usr.addProperty("content", userPrompt); messages.add(usr);
+        body.add("messages", messages);
+        try {
+            Request req = new Request.Builder().url(FREELLM_URL)
+                    .addHeader("Authorization", "Bearer " + freellmKey)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null && resp.isSuccessful()) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    JsonArray choices = data.getAsJsonArray("choices");
+                    if (choices != null && choices.size() > 0) {
+                        JsonObject msg = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+                        if (msg != null && msg.has("content")) {
+                            String answer = msg.get("content").getAsString().trim();
+                            if (!answer.isEmpty() && !answer.equals("...")) callback.accept(label, answer);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void callOpenAIWithCallback(String transcript, boolean isQuestion, BiConsumer<String, String> callback) {
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+        JsonObject body = new JsonObject();
+        body.addProperty("model", OPENAI_MODEL); body.addProperty("max_tokens", 2000); body.addProperty("temperature", 0.3);
+        JsonArray messages = new JsonArray();
+        JsonObject sys = new JsonObject(); sys.addProperty("role", "system"); sys.addProperty("content", SYSTEM_PROMPT); messages.add(sys);
+        JsonObject usr = new JsonObject(); usr.addProperty("role", "user"); usr.addProperty("content", userPrompt); messages.add(usr);
+        body.add("messages", messages);
+        try {
+            Request req = new Request.Builder().url(OPENAI_URL)
+                    .addHeader("Authorization", "Bearer " + openaiKey)
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null && resp.isSuccessful()) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    JsonArray choices = data.getAsJsonArray("choices");
+                    if (choices != null && choices.size() > 0) {
+                        JsonObject msg = choices.get(0).getAsJsonObject().getAsJsonObject("message");
+                        if (msg != null && msg.has("content")) {
+                            String answer = msg.get("content").getAsString().trim();
+                            if (!answer.isEmpty()) callback.accept("ChatGPT", answer);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void callClaudeWithCallback(String transcript, boolean isQuestion, BiConsumer<String, String> callback) {
+        String userPrompt = buildUserPrompt(transcript, isQuestion);
+        JsonObject body = new JsonObject();
+        body.addProperty("model", CLAUDE_MODEL); body.addProperty("max_tokens", 2000); body.addProperty("temperature", 0.3);
+        body.addProperty("system", SYSTEM_PROMPT);
+        JsonArray messages = new JsonArray();
+        JsonObject usr = new JsonObject(); usr.addProperty("role", "user"); usr.addProperty("content", userPrompt); messages.add(usr);
+        body.add("messages", messages);
+        try {
+            Request req = new Request.Builder().url(CLAUDE_URL)
+                    .addHeader("x-api-key", claudeKey).addHeader("anthropic-version", CLAUDE_API_VERSION)
+                    .addHeader("content-type", "application/json")
+                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+            try (Response resp = http.newCall(req).execute()) {
+                if (resp.body() != null && resp.isSuccessful()) {
+                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
+                    JsonArray contentArr = data.getAsJsonArray("content");
+                    if (contentArr != null && contentArr.size() > 0) {
+                        StringBuilder sb = new StringBuilder();
+                        for (var block : contentArr) {
+                            JsonObject b = block.getAsJsonObject();
+                            if ("text".equals(b.has("type") ? b.get("type").getAsString() : "")) {
+                                if (b.has("text")) sb.append(b.get("text").getAsString());
+                            }
+                        }
+                        String answer = sb.toString().trim();
+                        if (!answer.isEmpty()) callback.accept("Claude", answer);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     private boolean isCodingQuestion(String text) {
