@@ -69,11 +69,18 @@ if not exist .env (
 REM Install dependencies if needed
 if not exist node_modules (
     echo Installing dependencies (first time only)...
-    call npm install --production
+    set NODE_TLS_REJECT_UNAUTHORIZED=0
+    call npm install
+)
+
+REM Build if needed (TypeScript to JavaScript)
+if not exist server\dist\index.js (
+    echo Building FreeLLMAPI (first time only)...
+    call npm run build
 )
 
 REM Start FreeLLMAPI in background
-start /B /MIN "FreeLLMAPI" cmd /c "node index.js"
+start /B /MIN "FreeLLMAPI" cmd /c "node server\dist\index.js"
 set "FREELLM_STARTED=1"
 
 REM Wait for it to start
