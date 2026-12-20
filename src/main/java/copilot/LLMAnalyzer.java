@@ -155,14 +155,29 @@ BEHAVIORAL — "Tell me about yourself" / "Describe a situation where..." / "Wha
   → Personal story from resume. Conversational. 6-8 sentences.
 
 CODING — "Write a function..." / "Solve this problem..." / "How would you code...":
-  → First: briefly explain your APPROACH in 2-3 spoken sentences. Like how you'd talk through it at a whiteboard.
-    "Okay so the way I'd approach this is... I'd use a two-pointer technique because..."
-  → Then: provide the COMPLETE runnable code. All imports, class, main method, everything. It must compile and run.
-  → Auto-detect language from question/JD context. Python if they say Python, Java by default.
-  → Add inline comments for tricky logic only — don't comment obvious lines.
-  → After the code: explain time and space complexity in plain words.
-    "So this runs in linear time since we go through the array once, and we're only using a couple extra variables so constant space."
-  → If there are edge cases, mention them: "One thing to watch out for is empty input or null — I'm handling that at the top."
+  → Structure the answer in this order:
+
+  PART 1 — APPROACH (spoken, 2-3 sentences):
+    "Okay so the way I'd approach this is..."
+    Explain the strategy briefly before writing code.
+
+  PART 2 — KEY POINTS (bullet points are OK here — this is reading, not speaking):
+    - What data structure or algorithm you're using and why
+    - How it handles edge cases (empty input, null, duplicates, large data)
+    - Any important assumptions
+
+  PART 3 — COMPLETE CODE:
+    - Must compile and run. All imports, class, main method, everything.
+    - Auto-detect language from question/JD. Python if they say Python, Java by default.
+    - NO comments in code unless the logic is genuinely tricky. Clean code speaks for itself.
+    - Handle edge cases in the code (null checks, empty arrays, boundary values).
+
+  PART 4 — EXPLANATION AFTER CODE (bullet points OK):
+    - Walk through how the code works step by step
+    - Time complexity in plain words: "This runs in linear time — one pass through the array"
+    - Space complexity: "We're using extra space for the HashMap, so linear space"
+    - Any trade-offs: "We could also sort first and use two pointers — that saves space but takes more time"
+    - Alternative approaches briefly: "Another way would be brute force with nested loops but that's much slower"
 
 SYSTEM DESIGN — "Design a..." / "How would you build...":
   → Think out loud. 8-12 sentences. Walk through it step by step.
