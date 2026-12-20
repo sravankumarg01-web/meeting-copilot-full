@@ -135,6 +135,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
 """;
 
     private final BiConsumer<String, String> responseCallback;
+    private volatile BiConsumer<String, String> streamCallback; // called with partial tokens during streaming
     private final OkHttpClient http;
     private final List<String> transcriptBuffer = new CopyOnWriteArrayList<>();
     private final List<String> conversationHistory = new CopyOnWriteArrayList<>(); // Q&A pairs
@@ -172,6 +173,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
     public Provider getProvider() { return provider; }
     public void setAnswerMode(AnswerMode mode) { this.answerMode = mode; }
     public AnswerMode getAnswerMode() { return answerMode; }
+    public void setStreamCallback(BiConsumer<String, String> cb) { this.streamCallback = cb; }
     public void setJobDescriptionStore(JobDescriptionStore jds) { this.jobDescriptionStore = jds; }
     public void setOpenaiKey(String key) { this.openaiKey = key; saveKey("OPENAI_API_KEY", key); }
     public void setGoogleKey(String key) { this.googleKey = key; saveKey("GOOGLE_API_KEY", key); }
@@ -275,7 +277,21 @@ These should be realistic follow-up questions related to your answer. Keep each 
     private boolean isQuestion(String text) {
         if (text == null || text.length() < 8) return false;
         if (text.contains("?")) return true;
-        return QUESTION_PATTERN.matcher(text.trim()).matches();
+        // Regex patterns for direct questions
+        if (QUESTION_PATTERN.matcher(text.trim()).matches()) return true;
+        // Extended detection: indirect interview questions
+        String lower = text.trim().toLowerCase();
+        if (lower.startsWith("let's talk about") || lower.startsWith("let us talk about")) return true;
+        if (lower.startsWith("show me") || lower.startsWith("give me an example")) return true;
+        if (lower.startsWith("talk about") || lower.startsWith("discuss")) return true;
+        if (lower.startsWith("so ") && lower.length() > 20) return true; // "So tell me about..."
+        if (lower.contains("opinion on") || lower.contains("thoughts on")) return true;
+        if (lower.contains("elaborate on") || lower.contains("expand on")) return true;
+        if (lower.contains("walk us through") || lower.contains("walk me through")) return true;
+        if (lower.contains("take me through") || lower.contains("go through")) return true;
+        if (lower.contains("pros and cons") || lower.contains("trade-off")) return true;
+        if (lower.contains("in your experience") || lower.contains("in your project")) return true;
+        return false;
     }
 
     // ── Build dynamic user prompt ────────────────────────────────────
@@ -1005,43 +1021,22 @@ These should be realistic follow-up questions related to your answer. Keep each 
 
     private void callOpenAIInternal(String transcript, boolean isQuestion) {
         String userPrompt = buildUserPrompt(transcript, isQuestion);
+        String label = isQuestion ? "🤖 ChatGPT ⚡" : "🤖 ChatGPT";
+
         JsonObject body = new JsonObject();
         body.addProperty("model", OPENAI_MODEL);
         body.addProperty("max_tokens", 2000);
         body.addProperty("temperature", 0.3);
+        body.addProperty("stream", true); // enable streaming
         JsonArray messages = new JsonArray();
         JsonObject sys = new JsonObject(); sys.addProperty("role", "system"); sys.addProperty("content", SYSTEM_PROMPT); messages.add(sys);
         JsonObject usr = new JsonObject(); usr.addProperty("role", "user"); usr.addProperty("content", userPrompt); messages.add(usr);
         body.add("messages", messages);
 
-        try {
-            Request req = new Request.Builder().url(OPENAI_URL)
-                    .addHeader("Authorization", "Bearer " + openaiKey)
-                    .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
-            try (Response resp = http.newCall(req).execute()) {
-                if (resp.body() != null) {
-                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
-                    if (resp.isSuccessful()) {
-                        // BUG-026 fix: null checks before chaining
-                        JsonArray choices = data.getAsJsonArray("choices");
-                        if (choices != null && choices.size() > 0) {
-                            JsonObject firstChoice = choices.get(0).getAsJsonObject();
-                            JsonObject message = firstChoice != null ? firstChoice.getAsJsonObject("message") : null;
-                            if (message != null && message.has("content")) {
-                                String answer = message.get("content").getAsString().trim();
-                                if (!answer.isEmpty() && !answer.equals("...")) {
-                                    responseCallback.accept(isQuestion ? "🤖 ChatGPT ⚡" : "🤖 ChatGPT", answer);
-                                    addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
-                                }
-                            }
-                        }
-                    } else if (resp.code() == 429) {
-                        responseCallback.accept("🤖 ChatGPT", "[Rate limited — switch to Gemini]");
-                    }
-                }
-            }
-        } catch (Exception e) {
-            responseCallback.accept("🤖 ChatGPT", "[Error: " + e.getMessage() + "]");
+        String answer = streamOpenAICompatible(OPENAI_URL, "Bearer " + openaiKey, body, label);
+        if (answer != null && !answer.isEmpty()) {
+            responseCallback.accept(label, answer);
+            addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
         }
     }
 
@@ -1195,46 +1190,95 @@ These should be realistic follow-up questions related to your answer. Keep each 
     private void callGroqInternal(String transcript, boolean isQuestion) {
         String userPrompt = buildUserPrompt(transcript, isQuestion);
         int tokens = isCodingQuestion(transcript) ? 4000 : 1000;
-        // Groq uses OpenAI-compatible format
+        String label = isQuestion ? "⚡ Groq ⚡" : "⚡ Groq";
+
         JsonObject body = new JsonObject();
         body.addProperty("model", GROQ_MODEL);
         body.addProperty("max_tokens", tokens);
         body.addProperty("temperature", 0.3);
+        body.addProperty("stream", true); // enable streaming
         JsonArray messages = new JsonArray();
         JsonObject sys = new JsonObject(); sys.addProperty("role", "system"); sys.addProperty("content", SYSTEM_PROMPT); messages.add(sys);
         JsonObject usr = new JsonObject(); usr.addProperty("role", "user"); usr.addProperty("content", userPrompt); messages.add(usr);
         body.add("messages", messages);
 
+        String answer = streamOpenAICompatible(GROQ_URL, "Bearer " + groqKey, body, label);
+        if (answer != null && !answer.isEmpty()) {
+            responseCallback.accept(label, answer);
+            addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
+        }
+    }
+
+    /**
+     * Stream an OpenAI-compatible SSE response (works for Groq, OpenAI, FreeLLM).
+     * Calls streamCallback with each partial token as it arrives.
+     * Returns the complete accumulated answer.
+     */
+    private String streamOpenAICompatible(String url, String authHeader, JsonObject body, String label) {
         try {
-            Request req = new Request.Builder().url(GROQ_URL)
-                    .addHeader("Authorization", "Bearer " + groqKey)
+            Request req = new Request.Builder().url(url)
+                    .addHeader("Authorization", authHeader)
                     .post(RequestBody.create(body.toString(), MediaType.parse("application/json"))).build();
+
             try (Response resp = http.newCall(req).execute()) {
-                if (resp.body() != null) {
-                    JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
-                    if (resp.isSuccessful()) {
-                        JsonArray choices = data.getAsJsonArray("choices");
+                if (resp.body() == null) return null;
+
+                if (!resp.isSuccessful()) {
+                    String errorBody = resp.body().string();
+                    try {
+                        JsonObject data = JsonParser.parseString(errorBody).getAsJsonObject();
+                        String msg = data.has("error") && data.getAsJsonObject("error") != null
+                                ? data.getAsJsonObject("error").get("message").getAsString() : "HTTP " + resp.code();
+                        responseCallback.accept(label, "[" + msg + "]");
+                    } catch (Exception e) {
+                        responseCallback.accept(label, "[HTTP " + resp.code() + "]");
+                    }
+                    return null;
+                }
+
+                // Read SSE stream line by line
+                StringBuilder fullAnswer = new StringBuilder();
+                java.io.BufferedReader reader = new java.io.BufferedReader(resp.body().charStream());
+                String line;
+                boolean firstToken = true;
+
+                while ((line = reader.readLine()) != null) {
+                    if (!line.startsWith("data: ")) continue;
+                    String data = line.substring(6).trim();
+                    if ("[DONE]".equals(data)) break;
+
+                    try {
+                        JsonObject chunk = JsonParser.parseString(data).getAsJsonObject();
+                        JsonArray choices = chunk.getAsJsonArray("choices");
                         if (choices != null && choices.size() > 0) {
-                            JsonObject message = choices.get(0).getAsJsonObject().getAsJsonObject("message");
-                            if (message != null && message.has("content")) {
-                                String answer = message.get("content").getAsString().trim();
-                                if (!answer.isEmpty() && !answer.equals("...")) {
-                                    responseCallback.accept(isQuestion ? "⚡ Groq ⚡" : "⚡ Groq", answer);
-                                    addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
+                            JsonObject delta = choices.get(0).getAsJsonObject().getAsJsonObject("delta");
+                            if (delta != null && delta.has("content")) {
+                                String token = delta.get("content").getAsString();
+                                fullAnswer.append(token);
+
+                                // Stream to UI
+                                if (streamCallback != null) {
+                                    if (firstToken) {
+                                        // First token — send label to create the answer block
+                                        streamCallback.accept(label, "[[START]]");
+                                        firstToken = false;
+                                    }
+                                    streamCallback.accept(label, token);
                                 }
                             }
                         }
-                    } else if (resp.code() == 429) {
-                        responseCallback.accept("⚡ Groq", "[Rate limited — try again shortly]");
-                    } else {
-                        String msg = data.has("error") && data.getAsJsonObject("error") != null
-                                ? data.getAsJsonObject("error").get("message").getAsString() : "HTTP " + resp.code();
-                        responseCallback.accept("⚡ Groq", "[" + msg + "]");
-                    }
+                    } catch (Exception ignored) {}
                 }
+
+                if (streamCallback != null && !firstToken) {
+                    streamCallback.accept(label, "[[DONE]]");
+                }
+
+                return fullAnswer.toString().trim();
             }
         } catch (Exception e) {
-            responseCallback.accept("⚡ Groq", "[Error: " + e.getMessage() + "]");
+            responseCallback.accept(label, "[Error: " + e.getMessage() + "]");
+            return null;
         }
     }
 

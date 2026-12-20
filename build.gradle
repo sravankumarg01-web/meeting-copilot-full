@@ -71,3 +71,25 @@ tasks.register('fatJar', Jar) {
     }
     with jar
 }
+
+// ── Installer — creates .exe (Windows) or .dmg (Mac) ─────────────
+// Run: ./gradlew jpackageInstaller
+// Requires: JDK 17+ with jpackage tool
+tasks.register('jpackageInstaller', Exec) {
+    dependsOn 'fatJar'
+    def os = System.getProperty('os.name').toLowerCase()
+    def jarFile = file("build/libs/meeting-copilot-full-${version}-all.jar")
+    def installerType = os.contains('win') ? 'exe' : os.contains('mac') ? 'dmg' : 'deb'
+
+    commandLine 'jpackage',
+            '--input', 'build/libs',
+            '--main-jar', jarFile.name,
+            '--main-class', 'copilot.MeetingCopilotApp',
+            '--name', 'MeetingCopilot',
+            '--app-version', version,
+            '--vendor', 'MeetingCopilot',
+            '--description', 'AI Interview Assistant',
+            '--type', installerType,
+            '--dest', 'build/installer',
+            '--java-options', '--enable-native-access=ALL-UNNAMED'
+}

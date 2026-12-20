@@ -134,6 +134,9 @@ public class MeetingCopilotApp extends JFrame {
         // Wire JD store into analyzer
         analyzer.setJobDescriptionStore(jobDescriptionStore);
 
+        // Wire streaming callback — appends tokens to answer pane in real-time
+        analyzer.setStreamCallback(this::onStreamToken);
+
         // Load saved settings
         String savedTheme = settingsManager.get("appearance.theme");
         try { ThemeManager.setTheme(ThemeManager.Theme.valueOf(savedTheme.toUpperCase())); } catch (Exception ignored) {}
@@ -1238,6 +1241,32 @@ public class MeetingCopilotApp extends JFrame {
             });
             suggestionHolder.add(copyBtn);
 
+            // TTS button — speak the answer
+            JButton ttsBtn = new JButton("🔊") {
+                @Override
+                protected void paintComponent(Graphics g) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(getModel().isRollover() ? new Color(60, 60, 100, 200) : new Color(40, 40, 70, 180));
+                    g2.fillRoundRect(0, 0, getWidth(), getHeight(), 14, 14);
+                    g2.setColor(new Color(BLUE.getRed(), BLUE.getGreen(), BLUE.getBlue(), 80));
+                    g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+                    g2.dispose();
+                    super.paintComponent(g);
+                }
+            };
+            ttsBtn.setForeground(BLUE);
+            ttsBtn.setFont(new Font("SansSerif", Font.PLAIN, 10));
+            ttsBtn.setToolTipText("Read answer aloud");
+            ttsBtn.setFocusPainted(false);
+            ttsBtn.setBorderPainted(false);
+            ttsBtn.setContentAreaFilled(false);
+            ttsBtn.setOpaque(false);
+            ttsBtn.setMargin(new Insets(3, 6, 3, 6));
+            ttsBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            ttsBtn.addActionListener(e -> speakText(lastAnswerText));
+            suggestionHolder.add(ttsBtn);
+
             // Follow-up suggestion buttons
             if (suggestionsText != null && !suggestionsText.isBlank()) {
                 JLabel sep = new JLabel(" │ ");
@@ -1481,7 +1510,7 @@ public class MeetingCopilotApp extends JFrame {
 
     private void manageSessionsDialog() {
         List<SessionManager.SessionSummary> sessions = sessionManager.listSessions();
-        String[] options = {"View Sessions", "Export Current", "Save & End Session", "Delete All", "Cancel"};
+        String[] options = {"View Sessions", "Search Answers", "Export Current", "Save & End Session", "Delete All", "Cancel"};
         String current = sessionManager.getCurrent() != null
                 ? "Active session: " + sessionManager.getCurrent().id
                 : "No active session";
@@ -1513,7 +1542,38 @@ public class MeetingCopilotApp extends JFrame {
                     }
                 }
             }
-            case 1 -> { // Export current
+            case 1 -> { // Search Answers
+                String query = JOptionPane.showInputDialog(this, "Search past answers for:");
+                if (query != null && !query.isBlank()) {
+                    List<SessionManager.SessionSummary> results = sessionManager.search(query);
+                    if (results.isEmpty()) {
+                        JOptionPane.showMessageDialog(this, "No results found for: " + query);
+                    } else {
+                        StringBuilder sb = new StringBuilder();
+                        sb.append("Found in ").append(results.size()).append(" session(s):\n\n");
+                        for (SessionManager.SessionSummary s : results) {
+                            SessionManager.Session full = sessionManager.loadSession(s.filename);
+                            if (full == null) continue;
+                            sb.append("━━ Session ").append(s.id).append(" (").append(SessionManager.formatDisplayTime(s.startTime)).append(") ━━\n");
+                            for (SessionManager.QAEntry qa : full.answers) {
+                                if (qa.answer.toLowerCase().contains(query.toLowerCase())
+                                        || qa.question.toLowerCase().contains(query.toLowerCase())) {
+                                    sb.append("Q: ").append(qa.question).append("\n");
+                                    String ansPreview = qa.answer.length() > 200 ? qa.answer.substring(0, 200) + "..." : qa.answer;
+                                    sb.append("A: ").append(ansPreview).append("\n\n");
+                                }
+                            }
+                        }
+                        JTextArea area = new JTextArea(sb.toString(), 25, 60);
+                        area.setEditable(false);
+                        area.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
+                        area.setLineWrap(true);
+                        area.setWrapStyleWord(true);
+                        JOptionPane.showMessageDialog(this, new JScrollPane(area), "Search Results: " + query, JOptionPane.PLAIN_MESSAGE);
+                    }
+                }
+            }
+            case 2 -> { // Export current
                 if (sessionManager.getCurrent() != null) {
                     String text = sessionManager.exportAsText(sessionManager.getCurrent());
                     JFileChooser fc = new JFileChooser();
@@ -1530,13 +1590,13 @@ public class MeetingCopilotApp extends JFrame {
                     JOptionPane.showMessageDialog(this, "No active session. Start recording first.");
                 }
             }
-            case 2 -> { // Save & End
+            case 3 -> { // Save & End
                 if (sessionManager.getCurrent() != null) {
                     sessionManager.end();
                     appendAnalysis("System", "✅ Session saved and ended.", GREEN);
                 }
             }
-            case 3 -> { // Delete all
+            case 4 -> { // Delete all
                 int confirm = JOptionPane.showConfirmDialog(this, "Delete ALL saved sessions?", "Confirm", JOptionPane.YES_NO_OPTION);
                 if (confirm == JOptionPane.YES_OPTION) {
                     sessionManager.deleteAll();
@@ -1989,6 +2049,99 @@ public class MeetingCopilotApp extends JFrame {
                 });
             }
         }, "AllMonitorCapture").start();
+    }
+
+    // ── Streaming tokens ───────────────────────────────────────────
+
+    private volatile boolean streamingActive = false;
+
+    private void onStreamToken(String provider, String token) {
+        SwingUtilities.invokeLater(() -> {
+            StyledDocument doc = analysisPane.getStyledDocument();
+            try {
+                if ("[[START]]".equals(token)) {
+                    // Start of a new streaming answer — add header
+                    streamingActive = true;
+                    answerCount++;
+                    SimpleAttributeSet header = new SimpleAttributeSet();
+                    StyleConstants.setForeground(header, GREEN);
+                    StyleConstants.setBold(header, true);
+                    StyleConstants.setFontSize(header, 11);
+                    SimpleAttributeSet sep = new SimpleAttributeSet();
+                    StyleConstants.setForeground(sep, new Color(80, 80, 120));
+                    StyleConstants.setFontSize(sep, 8);
+                    doc.insertString(doc.getLength(), "\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n", sep);
+                    doc.insertString(doc.getLength(), "✦ ANSWER  •  " + provider + "  •  #" + answerCount + " (streaming...)\n", header);
+                } else if ("[[DONE]]".equals(token)) {
+                    // Stream complete
+                    streamingActive = false;
+                    SimpleAttributeSet dim = new SimpleAttributeSet();
+                    StyleConstants.setForeground(dim, FG_DIM);
+                    StyleConstants.setFontSize(dim, 9);
+                    doc.insertString(doc.getLength(), "\n ✓ complete\n", dim);
+                } else {
+                    // Append token
+                    SimpleAttributeSet body = new SimpleAttributeSet();
+                    StyleConstants.setForeground(body, FG_TEXT);
+                    StyleConstants.setFontSize(body, 13);
+                    doc.insertString(doc.getLength(), token, body);
+                }
+                analysisPane.setCaretPosition(doc.getLength());
+            } catch (BadLocationException ignored) {}
+        });
+    }
+
+    // ── Text-to-Speech ──────────────────────────────────────────────
+
+    private volatile Process ttsProcess;
+
+    /**
+     * Speak text using system TTS.
+     * macOS: uses 'say' command
+     * Windows: uses PowerShell Speak
+     */
+    private void speakText(String text) {
+        if (text == null || text.isBlank()) return;
+        // Clean up text — remove markdown, code blocks, suggestions
+        String clean = text.replaceAll("```[\\s\\S]*?```", "code block")
+                .replaceAll("\\*\\*", "")
+                .replaceAll("SUGGESTIONS:.*", "")
+                .replaceAll("[━═▪▸✦❓]", "")
+                .trim();
+        if (clean.length() > 500) clean = clean.substring(0, 500); // limit length
+
+        String finalClean = clean;
+        new Thread(() -> {
+            try {
+                // Stop previous TTS
+                if (ttsProcess != null && ttsProcess.isAlive()) {
+                    ttsProcess.destroy();
+                }
+
+                boolean isWindows = System.getProperty("os.name", "").toLowerCase().contains("win");
+                if (isWindows) {
+                    // Windows: PowerShell TTS
+                    ttsProcess = new ProcessBuilder("powershell", "-Command",
+                            "Add-Type -AssemblyName System.Speech; " +
+                            "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; " +
+                            "$s.Rate = 2; $s.Volume = 60; " +
+                            "$s.Speak('" + finalClean.replace("'", "''") + "')")
+                            .start();
+                } else {
+                    // macOS: say command with quiet, fast voice
+                    ttsProcess = new ProcessBuilder("say", "-r", "220", "-v", "Samantha", finalClean)
+                            .start();
+                }
+            } catch (Exception e) {
+                System.err.println("[TTS] Failed: " + e.getMessage());
+            }
+        }, "TTS").start();
+    }
+
+    private void stopTTS() {
+        if (ttsProcess != null && ttsProcess.isAlive()) {
+            ttsProcess.destroy();
+        }
     }
 
     // ── Main ─────────────────────────────────────────────────────────
