@@ -18,7 +18,8 @@ import java.util.stream.Collectors;
 public class LLMAnalyzer {
 
     public enum Provider {
-        FREELLM("FreeLLMAPI (Unlimited)"),
+        FREELLM("FreeLLMAPI (Fusion — Best)"),
+        FREELLM_FAST("FreeLLMAPI (Fast)"),
         FREELLM2("FreeLLMAPI-2 (Backup)"),
         GOOGLE("Gemini (Google)"),
         OPENAI("ChatGPT (OpenAI)"),
@@ -319,6 +320,11 @@ These should be realistic follow-up questions related to your answer. Keep each 
                     new Thread(() -> callFreeLLM(transcript, isQuestion), "LLM-FreeLLM").start();
                 else { responseCallback.accept("🚀 FreeLLM", "[No key. Click 🔑]"); llmBusy = false; }
             }
+            case FREELLM_FAST -> {
+                if (freellmKey != null && !freellmKey.isEmpty())
+                    new Thread(() -> callFreeLLMFast(transcript, isQuestion), "LLM-FreeLLM-Fast").start();
+                else { responseCallback.accept("⚡ FreeLLM Fast", "[No key. Click 🔑]"); llmBusy = false; }
+            }
             case OLLAMA -> new Thread(() -> callOllama(transcript, isQuestion), "LLM-Ollama").start();
             case OPENAI -> {
                 if (openaiKey != null && !openaiKey.isEmpty())
@@ -352,7 +358,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
 
     // ── No-lock variants for ALL mode (BUG-001) ─────────────────────
     private void callFreeLLMNoLock(String transcript, boolean isQuestion) {
-        try { callFreeLLMInternal(transcript, isQuestion); } catch (Exception ignored) {}
+        try { callFreeLLMInternal(transcript, isQuestion, true); } catch (Exception ignored) {}
     }
     private void callOllamaNoLock(String transcript, boolean isQuestion) {
         try { callOllamaInternal(transcript, isQuestion); } catch (Exception ignored) {}
@@ -643,38 +649,46 @@ These should be realistic follow-up questions related to your answer. Keep each 
 
     // ── FreeLLMAPI (Unlimited, local gateway) ───────────────────────
     private void callFreeLLM(String transcript, boolean isQuestion) {
-        try { callFreeLLMInternal(transcript, isQuestion); }
+        try { callFreeLLMInternal(transcript, isQuestion, true); }
         finally { llmBusy = false; }
     }
 
-    private void callFreeLLMInternal(String transcript, boolean isQuestion) {
+    private void callFreeLLMFast(String transcript, boolean isQuestion) {
+        try { callFreeLLMInternal(transcript, isQuestion, false); }
+        finally { llmBusy = false; }
+    }
+
+    private void callFreeLLMInternal(String transcript, boolean isQuestion, boolean useFusion) {
         // Try primary (port 3001), failover to secondary (port 3002)
         try {
-            callFreeLLMWithUrl(FREELLM_URL, freellmKey, transcript, isQuestion);
+            callFreeLLMWithUrl(FREELLM_URL, freellmKey, transcript, isQuestion, useFusion);
         } catch (Exception e1) {
             // Primary failed — try secondary if configured
             if (freellm2Key != null && !freellm2Key.isEmpty()) {
                 try {
-                    callFreeLLMWithUrl(FREELLM2_URL, freellm2Key, transcript, isQuestion);
+                    callFreeLLMWithUrl(FREELLM2_URL, freellm2Key, transcript, isQuestion, useFusion);
                 } catch (Exception e2) {
-                    responseCallback.accept("🚀 FreeLLM", "[Both instances failed: " + e1.getMessage() + "]");
+                    String label = useFusion ? "🚀 FreeLLM" : "⚡ FreeLLM Fast";
+                    responseCallback.accept(label, "[Both instances failed: " + e1.getMessage() + "]");
                 }
             } else {
+                String label = useFusion ? "🚀 FreeLLM" : "⚡ FreeLLM Fast";
                 if (e1 instanceof java.net.ConnectException) {
-                    responseCallback.accept("🚀 FreeLLM", "[Not running. Start: docker compose up -d in ~/freellmapi]");
+                    responseCallback.accept(label, "[Not running. Start FreeLLMAPI first]");
                 } else {
-                    responseCallback.accept("🚀 FreeLLM", "[Error: " + e1.getMessage() + "]");
+                    responseCallback.accept(label, "[Error: " + e1.getMessage() + "]");
                 }
             }
         }
     }
 
-    private void callFreeLLMWithUrl(String url, String key, String transcript, boolean isQuestion) throws Exception {
+    private void callFreeLLMWithUrl(String url, String key, String transcript, boolean isQuestion, boolean useFusion) throws Exception {
         if (key == null || key.isEmpty()) throw new Exception("No API key");
         String userPrompt = buildUserPrompt(transcript, isQuestion);
         int tokens = isCodingQuestion(transcript) ? 4000 : 800;
-        // Use Fusion for questions (best quality), Fast for regular summaries (speed)
-        String model = isQuestion ? FREELLM_MODEL : FREELLM_FAST_MODEL;
+        // Fusion mode: best quality (4 models + judge). Fast mode: single model, quick response.
+        String model = useFusion ? FREELLM_MODEL : FREELLM_FAST_MODEL;
+        String label = useFusion ? "🚀 FreeLLM" : "⚡ FreeLLM Fast";
         JsonObject body = new JsonObject();
         body.addProperty("model", model);
         body.addProperty("max_tokens", tokens);
@@ -703,7 +717,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
                                     String qLabel = isQuestion && !lastQuestionText.isEmpty()
                                             ? "❓ " + lastQuestionText.substring(0, Math.min(60, lastQuestionText.length())) + "...\n\n"
                                             : "";
-                                    responseCallback.accept(isQuestion ? "🚀 FreeLLM ⚡" : "🚀 FreeLLM", qLabel + answer);
+                                    responseCallback.accept(isQuestion ? label + " ⚡" : label, qLabel + answer);
                                     addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
                                 }
                             }
@@ -711,7 +725,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
                     } else {
                         String msg = data.has("error") && data.getAsJsonObject("error") != null
                                 ? data.getAsJsonObject("error").get("message").getAsString() : "HTTP " + resp.code();
-                        responseCallback.accept("🚀 FreeLLM", "[" + msg + "]");
+                        responseCallback.accept(label, "[" + msg + "]");
                     }
                 }
             }
