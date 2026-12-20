@@ -215,6 +215,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
         if (freellmKey == null) freellmKey = System.getenv("FREELLM_API_KEY");
         if (claudeKey == null) claudeKey = System.getenv("CLAUDE_API_KEY");
         if (groqKey == null) groqKey = System.getenv("GROQ_API_KEY");
+        if (freellm2Key == null) freellm2Key = System.getenv("FREELLM2_API_KEY");
     }
 
     private void saveKey(String name, String value) {
@@ -380,6 +381,11 @@ These should be realistic follow-up questions related to your answer. Keep each 
                     new Thread(() -> callGroq(transcript, isQuestion), "LLM-Groq").start();
                 else { responseCallback.accept("⚡ Groq", "[No API key. Click 🔑]"); llmBusy = false; }
             }
+            case FREELLM2 -> {
+                if (freellm2Key != null && !freellm2Key.isEmpty())
+                    new Thread(() -> { try { callFreeLLMWithUrl(FREELLM2_URL, freellm2Key, transcript, isQuestion, false); } catch (Exception ignored) {} finally { llmBusy = false; } }, "LLM-FreeLLM2").start();
+                else { responseCallback.accept("🚀 FreeLLM-2", "[No key. Click 🔑]"); llmBusy = false; }
+            }
             case ALL -> {
                 // BUG-001 fix: each provider runs independently, no llmBusy gating
                 if (freellmKey != null && !freellmKey.isEmpty())
@@ -421,10 +427,11 @@ These should be realistic follow-up questions related to your answer. Keep each 
     // Fires all configured providers in parallel. The FIRST response is shown immediately.
     // If a "better" (longer, from fusion) response arrives later, it replaces the first one.
 
-    private volatile long smartRequestId = 0; // track which request we're on
+    private volatile long smartRequestId = 0;
 
     private void dispatchSmart(String transcript, boolean isQuestion) {
-        long thisRequestId = ++smartRequestId;
+        long thisRequestId = System.nanoTime(); // unique per call
+        smartRequestId = thisRequestId;
         AtomicBoolean firstResponseSent = new AtomicBoolean(false);
         AtomicReference<String> bestAnswer = new AtomicReference<>("");
 

@@ -41,28 +41,32 @@ public class JobDescriptionStore {
 
     public String addJobDescription(Path sourcePath) throws IOException {
         String name = sourcePath.getFileName().toString();
-        // Use DocumentStore's reader for PDF/DOCX support
+        Path dest = jdDir.resolve(name);
+        Files.copy(sourcePath, dest, StandardCopyOption.REPLACE_EXISTING);
+
         String content;
         String lower = name.toLowerCase();
         if (lower.endsWith(".pdf") || lower.endsWith(".docx")) {
-            // Copy to JD dir and use DocumentStore to read
-            Path dest = jdDir.resolve(name);
-            Files.copy(sourcePath, dest, StandardCopyOption.REPLACE_EXISTING);
-            // Load via document store temporarily
-            documentStore.loadFile(dest);
-            content = documentStore.buildContext(); // gets the content
-            // We want just the raw text, so re-read
-            content = Files.readString(dest);
-            if (lower.endsWith(".pdf") || lower.endsWith(".docx")) {
-                // For binary formats, copy and load from DocumentStore
-                documentStore.addDocument(dest);
-                // Get text from document store's internal map
+            // For binary formats, use DocumentStore to extract text
+            String docName = documentStore.loadFile(dest);
+            if (docName != null) {
+                // Get just this document's text from the store, then remove it
+                // (we don't want JDs polluting the resume context)
                 content = documentStore.buildContext();
+                documentStore.removeDocument(docName);
+                // Clean up — just get the text between brackets
+                if (content.contains("[" + docName + "]")) {
+                    int start = content.indexOf("[" + docName + "]") + docName.length() + 3;
+                    content = content.substring(start).trim();
+                    if (content.contains("\n...[more truncated]")) {
+                        content = content.substring(0, content.indexOf("\n...[more truncated]"));
+                    }
+                }
+            } else {
+                content = "Could not extract text from " + name;
             }
         } else {
-            content = Files.readString(sourcePath);
-            Path dest = jdDir.resolve(name);
-            Files.copy(sourcePath, dest, StandardCopyOption.REPLACE_EXISTING);
+            content = Files.readString(dest);
         }
 
         jobDescriptions.put(name, content);

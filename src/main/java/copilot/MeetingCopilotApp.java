@@ -63,7 +63,6 @@ public class MeetingCopilotApp extends JFrame {
     private JLabel statusLabel;
     private JLabel keyStatus;
     private JLabel docsLabel;
-    private JLabel sessionLabel;
     private JTextPane transcriptPane;
     private JTextPane analysisPane;
     private JTextField questionField;
@@ -994,6 +993,7 @@ public class MeetingCopilotApp extends JFrame {
         else if (provider.contains("Gemini")) color = YELLOW;
         else if (provider.contains("ChatGPT")) color = BLUE;
         else if (provider.contains("Claude")) color = PURPLE;
+        else if (provider.contains("Groq")) color = GREEN;
         else if (provider.contains("Screen")) color = YELLOW;
         else color = FG_TEXT;
         if (isQuestion) color = ORANGE;
@@ -1002,6 +1002,14 @@ public class MeetingCopilotApp extends JFrame {
 
         // Track in session
         sessionManager.addAnswer(provider, "", text);
+
+        // Track screenshot analysis results
+        if (provider.contains("Screen")) {
+            List<ScreenshotHistory.ScreenshotEntry> history = screenshotHistory.getHistory();
+            if (!history.isEmpty()) {
+                screenshotHistory.setAnalysisResult(history.get(0), text);
+            }
+        }
     }
 
     // ── Text pane helpers ────────────────────────────────────────────
@@ -1266,6 +1274,20 @@ public class MeetingCopilotApp extends JFrame {
             ttsBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             ttsBtn.addActionListener(e -> speakText(lastAnswerText));
             suggestionHolder.add(ttsBtn);
+
+            // Stop TTS button
+            JButton stopTtsBtn = new JButton("🔇");
+            stopTtsBtn.setForeground(FG_DIM);
+            stopTtsBtn.setFont(new Font("SansSerif", Font.PLAIN, 10));
+            stopTtsBtn.setToolTipText("Stop speaking");
+            stopTtsBtn.setFocusPainted(false);
+            stopTtsBtn.setBorderPainted(false);
+            stopTtsBtn.setContentAreaFilled(false);
+            stopTtsBtn.setOpaque(false);
+            stopTtsBtn.setMargin(new Insets(3, 4, 3, 4));
+            stopTtsBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            stopTtsBtn.addActionListener(e -> stopTTS());
+            suggestionHolder.add(stopTtsBtn);
 
             // Follow-up suggestion buttons
             if (suggestionsText != null && !suggestionsText.isBlank()) {
