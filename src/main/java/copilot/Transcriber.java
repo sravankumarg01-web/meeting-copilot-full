@@ -126,7 +126,7 @@ public class Transcriber {
                             maxAmplitude = Math.max(maxAmplitude, Math.abs(sample));
                         }
                         if (maxAmplitude < 100) {
-                            statusCallback.accept("[⚠️ Mic silent — check audio source]");
+                            statusCallback.accept("[[!] Mic silent — check audio source]");
                         }
 
                         // Feed audio to recognizer in small pieces

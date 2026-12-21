@@ -52,11 +52,17 @@ if [ -d "$DIR/freellmapi" ]; then
             # Install dependencies if needed
             if [ ! -d node_modules ]; then
                 echo "   Installing dependencies (first time only)..."
-                npm install --production 2>&1 | tail -1
+                NODE_TLS_REJECT_UNAUTHORIZED=0 npm install 2>&1 | tail -1
+            fi
+
+            # Build if needed (TypeScript -> JavaScript)
+            if [ ! -f server/dist/index.js ]; then
+                echo "   Building FreeLLMAPI (first time only)..."
+                npm run build 2>&1 | tail -1
             fi
 
             # Start FreeLLMAPI in background
-            node index.js &>/dev/null &
+            node server/dist/index.js &>/dev/null &
             FREELLM_PID=$!
             sleep 3
 
