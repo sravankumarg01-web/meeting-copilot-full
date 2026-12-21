@@ -1305,7 +1305,7 @@ public class MeetingCopilotApp extends JFrame {
      */
     private static final java.util.Set<String> TECH_KEYWORDS = java.util.Set.of(
             "HashMap", "TreeMap", "ArrayList", "LinkedList", "HashSet", "TreeSet",
-            "O(1)", "O(n)", "O(log n)", "O(n log n)", "O(n^2)", "O(n^2)",
+            "O(1)", "O(n)", "O(log n)", "O(n log n)", "O(n^2)",
             "Spring Boot", "Microservices", "Docker", "Kubernetes", "AWS", "REST", "GraphQL",
             "SQL", "NoSQL", "MongoDB", "PostgreSQL", "Redis", "Kafka",
             "JVM", "GC", "heap", "stack", "thread", "synchronized", "volatile",
