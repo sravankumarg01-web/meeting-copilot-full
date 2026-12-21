@@ -550,11 +550,19 @@ public class MeetingCopilotApp extends JFrame {
         transparentMode = !transparentMode;
         if (transparentMode) {
             boolean ok = StealthMode.enable(this);
-            setOpacity(0.5f); // semi-transparent -- still clickable and readable
+            setOpacity(0.78f); // visible enough to read text clearly
             statusLabel.setText("STEALTH ON - click to exit");
             statusLabel.setForeground(YELLOW);
             statusLabel.setFont(new Font("SansSerif", Font.BOLD, 12)); // bigger so it's visible
             setSize(550, 400); // wider so buttons don't get cut off
+
+            // Make text panes readable in stealth: solid dark background + bright text
+            transcriptPane.setBackground(new Color(10, 10, 20));
+            transcriptPane.setOpaque(true);
+            transcriptPane.setForeground(new Color(0xE8, 0xEA, 0xED));
+            analysisPane.setBackground(new Color(15, 10, 30));
+            analysisPane.setOpaque(true);
+            analysisPane.setForeground(new Color(0xE8, 0xEA, 0xED));
         } else {
             StealthMode.disable(this);
             float savedOpacity = (float) settingsManager.getDouble("appearance.opacity");
@@ -563,6 +571,13 @@ public class MeetingCopilotApp extends JFrame {
             int savedH = settingsManager.getInt("appearance.windowHeight");
             setSize(savedW > 0 ? savedW : 600, savedH > 0 ? savedH : 750);
             statusLabel.setFont(new Font("SansSerif", Font.PLAIN, 11)); // restore normal font
+
+            // Restore transparent pane backgrounds
+            transcriptPane.setOpaque(false);
+            transcriptPane.setBackground(null);
+            analysisPane.setOpaque(false);
+            analysisPane.setBackground(null);
+
             if (recording) {
                 statusLabel.setText("Recording...");
                 statusLabel.setForeground(GREEN);
