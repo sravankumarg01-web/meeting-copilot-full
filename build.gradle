@@ -10,6 +10,11 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+// Fix encoding for Windows (UTF-8 characters in source files)
+tasks.withType(JavaCompile) {
+    options.encoding = 'UTF-8'
+}
+
 repositories {
     mavenCentral()
 }
