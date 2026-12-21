@@ -1177,7 +1177,7 @@ public class MeetingCopilotApp extends JFrame {
                             doc.insertString(doc.getLength(), indent + num + " ", bulletMarker);
                             renderInlineFormatting(doc, rest, body, bold, highlight);
                         } else {
-                            doc.insertString(doc.getLength(), indent + "  - ", bulletMarker);
+                            doc.insertString(doc.getLength(), indent + "  > ", bulletMarker);
                             renderInlineFormatting(doc, content.substring(2), body, bold, highlight);
                         }
                     } else {
