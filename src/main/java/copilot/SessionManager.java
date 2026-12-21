@@ -33,7 +33,7 @@ public class SessionManager {
         try { Files.createDirectories(sessionsDir); } catch (IOException ignored) {}
     }
 
-    // ── Session lifecycle ────────────────────────────────────────────
+    // - Session lifecycle ----------------------
 
     public Session startNew() {
         currentSession = new Session();
@@ -67,7 +67,7 @@ public class SessionManager {
         }
     }
 
-    // ── Transcript & Answer tracking ─────────────────────────────────
+    // - Transcript & Answer tracking ----------------─
 
     public void addTranscript(String text) {
         if (currentSession == null) return;
@@ -90,7 +90,7 @@ public class SessionManager {
         }
     }
 
-    // ── Persistence ──────────────────────────────────────────────────
+    // - Persistence -------------------------
 
     public void save(Session session) {
         if (session == null) return;
@@ -157,7 +157,7 @@ public class SessionManager {
         } catch (IOException ignored) {}
     }
 
-    // ── Search ───────────────────────────────────────────────────────
+    // - Search ---------------------------─
 
     public List<SessionSummary> search(String query) {
         if (query == null || query.isBlank()) return listSessions();
@@ -179,11 +179,11 @@ public class SessionManager {
                 .collect(Collectors.toList());
     }
 
-    // ── Export ────────────────────────────────────────────────────────
+    // - Export ----------------------------
 
     public String exportAsText(Session session) {
         StringBuilder sb = new StringBuilder();
-        sb.append("═══════════════════════════════════════════\n");
+        sb.append("===========================================\n");
         sb.append("  MeetingCopilot Session Export\n");
         sb.append("  Session: ").append(session.id).append("\n");
         sb.append("  Started: ").append(formatTime(session.startTime, DISPLAY_FMT)).append("\n");
@@ -192,18 +192,18 @@ public class SessionManager {
             long mins = (session.endTime - session.startTime) / 60000;
             sb.append("  Duration: ").append(mins).append(" minutes\n");
         }
-        sb.append("═══════════════════════════════════════════\n\n");
+        sb.append("===========================================\n\n");
 
-        sb.append("── TRANSCRIPT ──────────────────────────────\n\n");
+        sb.append("- TRANSCRIPT ---------------\n\n");
         for (TimestampedEntry t : session.transcripts) {
             sb.append("[").append(formatTime(t.timestamp, DateTimeFormatter.ofPattern("HH:mm:ss"))).append("] ");
             sb.append(t.text).append("\n");
         }
 
-        sb.append("\n── QUESTIONS & ANSWERS ──────────────────────\n\n");
+        sb.append("\n- QUESTIONS & ANSWERS -----------\n\n");
         int i = 1;
         for (QAEntry qa : session.answers) {
-            sb.append("Q").append(i).append(qa.important ? " ⭐" : "").append(": ").append(qa.question).append("\n");
+            sb.append("Q").append(i).append(qa.important ? " *" : "").append(": ").append(qa.question).append("\n");
             sb.append("A").append(i).append(" [").append(qa.provider).append("]: ").append(qa.answer).append("\n\n");
             i++;
         }
@@ -211,7 +211,7 @@ public class SessionManager {
         return sb.toString();
     }
 
-    // ── Helpers ───────────────────────────────────────────────────────
+    // - Helpers ---------------------------─
 
     private String formatTime(long millis, DateTimeFormatter fmt) {
         return LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).format(fmt);
@@ -222,7 +222,7 @@ public class SessionManager {
                 .format(DISPLAY_FMT);
     }
 
-    // ── Data classes ─────────────────────────────────────────────────
+    // - Data classes ------------------------─
 
     public static class Session {
         public String id;

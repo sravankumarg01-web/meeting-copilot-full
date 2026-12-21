@@ -23,7 +23,7 @@ import java.util.concurrent.LinkedBlockingQueue;
  */
 public class MeetingCopilotApp extends JFrame {
 
-    // ── Colors — Modern Glassmorphism Theme ─────────────────────────
+    // -- Colors — Modern Glassmorphism Theme -------------------------
     private static final Color BG_GLASS   = new Color(15, 15, 25, 140);     // dark glass - more transparent
     private static final Color BG_SOLID   = new Color(15, 15, 25, 140);
     private static final Color BG_CARD    = new Color(30, 30, 50, 100);     // card background - transparent
@@ -39,7 +39,7 @@ public class MeetingCopilotApp extends JFrame {
     private static final Color PURPLE     = new Color(0xA7, 0x8B, 0xFA);    // accent purple
     private static final Color BORDER     = new Color(255, 255, 255, 20);   // subtle border
 
-    // ── Components ───────────────────────────────────────────────────
+    // -- Components ---------------------------------------------------
     private final LinkedBlockingQueue<byte[]> audioQueue = new LinkedBlockingQueue<>();
     private final AudioCapture audioCapture = new AudioCapture(audioQueue, this::appendTranscript);
     private final DocumentStore documentStore = new DocumentStore();
@@ -177,7 +177,7 @@ public class MeetingCopilotApp extends JFrame {
         }));
     }
 
-    // ── Build UI ─────────────────────────────────────────────────────
+    // -- Build UI -----------------------------------------------------
 
     private JPanel buildTopPanel() {
         JPanel top = new JPanel();
@@ -187,12 +187,12 @@ public class MeetingCopilotApp extends JFrame {
 
         // Header
         JPanel header = row();
-        JLabel title = new JLabel("⚡ MeetingCopilot");
+        JLabel title = new JLabel("* MeetingCopilot");
         title.setFont(new Font("SansSerif", Font.BOLD, 16));
         title.setForeground(PURPLE);
         header.add(title);
         header.add(Box.createHorizontalGlue());
-        statusLabel = new JLabel("⏸ Stopped");
+        statusLabel = new JLabel("[Stopped]");
         statusLabel.setForeground(RED);
         statusLabel.setFont(new Font("SansSerif", Font.PLAIN, 11));
         // Make status label clickable — clicking "STEALTH ON" exits stealth
@@ -207,7 +207,7 @@ public class MeetingCopilotApp extends JFrame {
         });
         header.add(statusLabel);
         header.add(Box.createHorizontalStrut(10));
-        JButton minimizeBtn = new JButton("─");
+        JButton minimizeBtn = new JButton("-");
         minimizeBtn.setFont(new Font("SansSerif", Font.BOLD, 12));
         minimizeBtn.setForeground(YELLOW);
         minimizeBtn.setBackground(OVERLAY);
@@ -217,7 +217,7 @@ public class MeetingCopilotApp extends JFrame {
         minimizeBtn.addActionListener(e -> minimizeToTray());
         header.add(minimizeBtn);
         header.add(Box.createHorizontalStrut(4));
-        JButton closeBtn = new JButton("✕");
+        JButton closeBtn = new JButton("X");
         closeBtn.setFont(new Font("SansSerif", Font.BOLD, 12));
         closeBtn.setForeground(RED);
         closeBtn.setBackground(OVERLAY);
@@ -230,7 +230,7 @@ public class MeetingCopilotApp extends JFrame {
 
         // Audio + STT row
         JPanel audioRow = row();
-        audioRow.add(label("🎤"));
+        audioRow.add(label(""));
         sourceCombo = new JComboBox<>();
         sourceCombo.setMaximumSize(new Dimension(220, 28));
         audioRow.add(sourceCombo);
@@ -249,7 +249,7 @@ public class MeetingCopilotApp extends JFrame {
 
         // AI + keys row
         JPanel aiRow = row();
-        aiRow.add(label("🧠"));
+        aiRow.add(label(""));
         providerCombo = new JComboBox<>(LLMAnalyzer.Provider.values());
         providerCombo.setSelectedItem(LLMAnalyzer.Provider.FREELLM);
         providerCombo.setMaximumSize(new Dimension(200, 28));
@@ -266,7 +266,7 @@ public class MeetingCopilotApp extends JFrame {
         });
         aiRow.add(answerModeCombo);
         aiRow.add(Box.createHorizontalStrut(5));
-        JButton keyBtn = smallButton("🔑 Keys");
+        JButton keyBtn = smallButton("Key: Keys");
         keyBtn.addActionListener(e -> setApiKeys());
         aiRow.add(keyBtn);
         aiRow.add(Box.createHorizontalStrut(5));
@@ -279,7 +279,7 @@ public class MeetingCopilotApp extends JFrame {
 
         // Row 1: Primary controls
         JPanel ctrlRow = row();
-        startBtn = new JButton("▶ Start") {
+        startBtn = new JButton("> Start") {
             @Override
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
@@ -302,12 +302,12 @@ public class MeetingCopilotApp extends JFrame {
         ctrlRow.add(startBtn);
 
         ctrlRow.add(Box.createHorizontalStrut(5));
-        JButton clearBtn = smallButton("🗑");
+        JButton clearBtn = smallButton("");
         clearBtn.addActionListener(e -> clearAll());
         ctrlRow.add(clearBtn);
 
         ctrlRow.add(Box.createHorizontalStrut(5));
-        JButton docsBtn = smallButton("📄");
+        JButton docsBtn = smallButton("");
         docsBtn.setToolTipText("Documents & Resume");
         docsBtn.addActionListener(e -> manageDocuments());
         ctrlRow.add(docsBtn);
@@ -320,13 +320,13 @@ public class MeetingCopilotApp extends JFrame {
 
         ctrlRow.add(Box.createHorizontalGlue());
 
-        JButton ghostBtn = smallButton("👻");
+        JButton ghostBtn = smallButton("");
         ghostBtn.setToolTipText("Stealth Mode (⌘/Alt+Shift+G)");
         ghostBtn.addActionListener(e -> toggleTransparent());
         ctrlRow.add(ghostBtn);
 
         ctrlRow.add(Box.createHorizontalStrut(3));
-        pinCheck = new JCheckBox("📌", true);
+        pinCheck = new JCheckBox("", true);
         pinCheck.setBackground(BG_SOLID);
         pinCheck.setForeground(FG_TEXT);
         pinCheck.setFont(new Font("SansSerif", Font.PLAIN, 10));
@@ -338,49 +338,49 @@ public class MeetingCopilotApp extends JFrame {
         // Row 2: Tools (icon-only buttons — full names in tooltips)
         JPanel toolRow = row();
 
-        JButton mouseBtn = smallButton("🖱");
+        JButton mouseBtn = smallButton("");
         mouseBtn.setToolTipText("Select Region (⌘/Alt+Shift+R)");
         mouseBtn.addActionListener(e -> mouseSelectAndAnalyze());
         toolRow.add(mouseBtn);
 
         toolRow.add(Box.createHorizontalStrut(2));
 
-        JButton screenBtn = smallButton("📸");
+        JButton screenBtn = smallButton("");
         screenBtn.setToolTipText("Screen Capture (⌘/Alt+Shift+X)");
         screenBtn.addActionListener(e -> captureWithMonitorChoice());
         toolRow.add(screenBtn);
 
         toolRow.add(Box.createHorizontalStrut(2));
 
-        JButton jdBtn = smallButton("📋");
+        JButton jdBtn = smallButton("");
         jdBtn.setToolTipText("Job Descriptions");
         jdBtn.addActionListener(e -> manageJobDescriptions());
         toolRow.add(jdBtn);
 
         toolRow.add(Box.createHorizontalStrut(2));
 
-        JButton sessionBtn = smallButton("💾");
+        JButton sessionBtn = smallButton("");
         sessionBtn.setToolTipText("Session History");
         sessionBtn.addActionListener(e -> manageSessionsDialog());
         toolRow.add(sessionBtn);
 
         toolRow.add(Box.createHorizontalStrut(2));
 
-        JButton historyBtn = smallButton("🕒");
+        JButton historyBtn = smallButton("");
         historyBtn.setToolTipText("Screenshot History");
         historyBtn.addActionListener(e -> showScreenshotHistory());
         toolRow.add(historyBtn);
 
         toolRow.add(Box.createHorizontalStrut(2));
 
-        JButton lockBtn = smallButton("🔒");
+        JButton lockBtn = smallButton("");
         lockBtn.setToolTipText("Lock/Unlock (⌘/Alt+Shift+L)");
         lockBtn.addActionListener(e -> toggleLock());
         toolRow.add(lockBtn);
 
         toolRow.add(Box.createHorizontalStrut(2));
 
-        JButton settingsBtn = smallButton("⚙");
+        JButton settingsBtn = smallButton("");
         settingsBtn.setToolTipText("Settings");
         settingsBtn.addActionListener(e -> openSettingsDialog());
         toolRow.add(settingsBtn);
@@ -409,7 +409,7 @@ public class MeetingCopilotApp extends JFrame {
         };
         tPanel.setOpaque(false);
         tPanel.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
-        JLabel tLabel = new JLabel("📝 Transcript");
+        JLabel tLabel = new JLabel("Transcript");
         tLabel.setForeground(FG_DIM);
         tLabel.setFont(new Font("SansSerif", Font.PLAIN, 10));
         tPanel.add(tLabel, BorderLayout.NORTH);
@@ -436,7 +436,7 @@ public class MeetingCopilotApp extends JFrame {
         };
         aPanel.setOpaque(false);
         aPanel.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
-        JLabel aLabel = new JLabel("🎯 Your Answer");
+        JLabel aLabel = new JLabel("Your Answer");
         aLabel.setForeground(PURPLE);
         aLabel.setFont(new Font("SansSerif", Font.BOLD, 11));
         aPanel.add(aLabel, BorderLayout.NORTH);
@@ -497,7 +497,7 @@ public class MeetingCopilotApp extends JFrame {
         return bottom;
     }
 
-    // ── Helpers ──────────────────────────────────────────────────────
+    // -- Helpers ------------------------------------------------------
 
     private JPanel row() {
         JPanel p = new JPanel();
@@ -552,14 +552,14 @@ public class MeetingCopilotApp extends JFrame {
         return pane;
     }
 
-    // ── Transparent / Ghost mode ─────────────────────────────────────
+    // -- Transparent / Ghost mode -------------------------------------
 
     private void toggleTransparent() {
         transparentMode = !transparentMode;
         if (transparentMode) {
             boolean ok = StealthMode.enable(this);
             setOpacity(0.5f); // semi-transparent — still clickable and readable
-            statusLabel.setText("👻 STEALTH ON  ← click to exit");
+            statusLabel.setText("[STEALTH ON - click to exit]");
             statusLabel.setForeground(YELLOW);
             statusLabel.setFont(new Font("SansSerif", Font.BOLD, 12)); // bigger so it's visible
             setSize(550, 400); // wider so buttons don't get cut off
@@ -572,10 +572,10 @@ public class MeetingCopilotApp extends JFrame {
             setSize(savedW > 0 ? savedW : 600, savedH > 0 ? savedH : 750);
             statusLabel.setFont(new Font("SansSerif", Font.PLAIN, 11)); // restore normal font
             if (recording) {
-                statusLabel.setText("🔴 Listening...");
+                statusLabel.setText("[Listening...]");
                 statusLabel.setForeground(GREEN);
             } else {
-                statusLabel.setText("⏸ Stopped");
+                statusLabel.setText("[Stopped]");
                 statusLabel.setForeground(RED);
             }
         }
@@ -646,10 +646,10 @@ public class MeetingCopilotApp extends JFrame {
         });
     }
 
-    // ── Screen capture ───────────────────────────────────────────────
+    // -- Screen capture -----------------------------------------------
 
     private void captureAndAnalyzeScreen() {
-        appendAnalysis("📸", "Hiding window, capturing in 2 seconds...", YELLOW);
+        appendAnalysis("", "Hiding window, capturing in 2 seconds...", YELLOW);
         new Thread(() -> {
             try {
                 // Hide window completely
@@ -678,16 +678,16 @@ public class MeetingCopilotApp extends JFrame {
                     setVisible(true);
                     String msg = e.getMessage();
                     if (msg != null && msg.contains("blank image")) {
-                        appendAnalysis("📸", "[" + msg + "]", RED);
+                        appendAnalysis("", "[" + msg + "]", RED);
                     } else {
-                        appendAnalysis("📸", "[Capture failed: " + msg + "]", RED);
+                        appendAnalysis("", "[Capture failed: " + msg + "]", RED);
                     }
                 });
             }
         }, "ScreenCapture").start();
     }
 
-    // ── Device management ────────────────────────────────────────────
+    // -- Device management --------------------------------------------
 
     private void populateDevices() {
         List<AudioCapture.AudioDevice> devices = audioCapture.listDevices();
@@ -712,7 +712,7 @@ public class MeetingCopilotApp extends JFrame {
         if (selected >= 0) sourceCombo.setSelectedIndex(selected);
     }
 
-    // ── Provider / Keys ──────────────────────────────────────────────
+    // -- Provider / Keys ----------------------------------------------
 
     private void onProviderChange() {
         LLMAnalyzer.Provider p = (LLMAnalyzer.Provider) providerCombo.getSelectedItem();
@@ -769,7 +769,7 @@ public class MeetingCopilotApp extends JFrame {
             analyzer.setClaudeKey(cField.getText().trim());
             analyzer.setGroqKey(groqField.getText().trim());
             updateKeyStatus();
-            appendAnalysis("System", "✅ Keys saved.", GREEN);
+            appendAnalysis("System", "OK Keys saved.", GREEN);
         }
     }
 
@@ -783,18 +783,18 @@ public class MeetingCopilotApp extends JFrame {
         if (safeKey(analyzer.getOpenaiKey()).length() > 0) keys.add("OpenAI");
         if (safeKey(analyzer.getClaudeKey()).length() > 0) keys.add("Claude");
         if (safeKey(analyzer.getGroqKey()).length() > 0) keys.add("Groq");
-        keyStatus.setText(keys.isEmpty() ? "no keys" : "✅ " + String.join(", ", keys));
+        keyStatus.setText(keys.isEmpty() ? "no keys" : "OK " + String.join(", ", keys));
         keyStatus.setForeground(keys.isEmpty() ? OVERLAY : GREEN);
     }
 
-    // ── Documents ────────────────────────────────────────────────────
+    // -- Documents ----------------------------------------------------
 
     private void manageDocuments() {
         List<String> docs = documentStore.getDocumentNames();
         String[] options = {"Upload file", "Load folder", "Remove document", "Open folder", "Cancel"};
         String info = docs.isEmpty() ? "No documents loaded." : docs.size() + " docs: " + String.join(", ", docs.subList(0, Math.min(5, docs.size()))) + (docs.size() > 5 ? "..." : "");
 
-        int choice = JOptionPane.showOptionDialog(this, info, "📄 Documents",
+        int choice = JOptionPane.showOptionDialog(this, info, " Documents",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
 
         switch (choice) {
@@ -839,7 +839,7 @@ public class MeetingCopilotApp extends JFrame {
             for (File f : fc.getSelectedFiles()) {
                 try {
                     String name = documentStore.addDocument(f.toPath());
-                    appendAnalysis("System", "📄 Loaded: " + name, GREEN);
+                    appendAnalysis("System", " Loaded: " + name, GREEN);
                 } catch (Exception e) {
                     appendAnalysis("System", "Failed to load: " + f.getName() + " — " + e.getMessage(), RED);
                 }
@@ -853,7 +853,7 @@ public class MeetingCopilotApp extends JFrame {
         docsLabel.setText(count == 0 ? "" : count + " doc" + (count > 1 ? "s" : ""));
     }
 
-    // ── Recording ────────────────────────────────────────────────────
+    // -- Recording ----------------------------------------------------
 
     private void toggleRecording() {
         if (recording) stopRecording(); else startRecording();
@@ -866,9 +866,9 @@ public class MeetingCopilotApp extends JFrame {
         String captureMode = (String) captureModeCombo.getSelectedItem();
 
         recording = true;
-        startBtn.setText("⏹ Stop");
+        startBtn.setText("= Stop");
         startBtn.setBackground(RED);
-        statusLabel.setText("🔴 Listening...");
+        statusLabel.setText("[Listening...]");
         statusLabel.setForeground(GREEN);
 
         // Start a new session
@@ -951,10 +951,10 @@ public class MeetingCopilotApp extends JFrame {
 
     private void stopRecording() {
         recording = false;
-        startBtn.setText("▶ Start");
+        startBtn.setText("> Start");
         startBtn.setBackground(GREEN);
         if (!transparentMode) {
-            statusLabel.setText("⏸ Stopped");
+            statusLabel.setText("[Stopped]");
             statusLabel.setForeground(RED);
         }
 
@@ -969,7 +969,7 @@ public class MeetingCopilotApp extends JFrame {
         appendTranscript("[Stopped]");
     }
 
-    // ── Callbacks ────────────────────────────────────────────────────
+    // -- Callbacks ----------------------------------------------------
 
     private void onTranscript(String text) {
         SwingUtilities.invokeLater(() -> {
@@ -981,7 +981,7 @@ public class MeetingCopilotApp extends JFrame {
 
     private void onScreenCapture(String base64Image) {
         SwingUtilities.invokeLater(() -> {
-            appendAnalysis("📸", "Screenshot detected — reading...", YELLOW);
+            appendAnalysis("", "Screenshot detected — reading...", YELLOW);
         });
         analyzer.analyzeScreen(base64Image, "");
     }
@@ -1013,7 +1013,7 @@ public class MeetingCopilotApp extends JFrame {
         }
     }
 
-    // ── Text pane helpers ────────────────────────────────────────────
+    // -- Text pane helpers --------------------------------------------
 
     private void appendTranscript(String text) {
         SwingUtilities.invokeLater(() -> {
@@ -1033,7 +1033,7 @@ public class MeetingCopilotApp extends JFrame {
     private void appendAnalysis(String provider, String text, Color providerColor) {
         StyledDocument doc = analysisPane.getStyledDocument();
 
-        // ── Style definitions ────────────────────────────────────────
+        // -- Style definitions ----------------------------------------
         SimpleAttributeSet sep = new SimpleAttributeSet();
         StyleConstants.setForeground(sep, new Color(80, 80, 120));
         StyleConstants.setFontSize(sep, 8);
@@ -1099,13 +1099,13 @@ public class MeetingCopilotApp extends JFrame {
                     || provider.contains("ChatGPT") || provider.contains("Ollama")
                     || provider.contains("Screen") || provider.contains("Claude");
 
-            // ── Separator ────────────────────────────────────────────
+            // -- Separator --------------------------------------------
             doc.insertString(doc.getLength(), "\n", sep);
-            if (isAnswer) doc.insertString(doc.getLength(), "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n", sep);
+            if (isAnswer) doc.insertString(doc.getLength(), "----------------------------------------\n", sep);
 
-            // ── Question header (if detected) ────────────────────────
+            // -- Question header (if detected) ------------------------
             if (provider.contains("⚡") || provider.startsWith("❓")) {
-                // Extract question from text if it has the ❓ prefix
+                // Extract question from text if it has the Q: prefix
                 String questionText = text;
                 String answerText = text;
                 if (text.contains("\n\n")) {
@@ -1114,8 +1114,8 @@ public class MeetingCopilotApp extends JFrame {
                     if (firstPart.startsWith("❓")) {
                         questionText = firstPart.substring(1).trim();
                         answerText = text.substring(split + 2).trim();
-                        doc.insertString(doc.getLength(), "❓ " + questionText + "\n\n", questionStyle);
-                        doc.insertString(doc.getLength(), "✦ ANSWER\n", answerLabel);
+                        doc.insertString(doc.getLength(), "Q: " + questionText + "\n\n", questionStyle);
+                        doc.insertString(doc.getLength(), "* ANSWER\n", answerLabel);
                         text = answerText; // process rest as answer body
                     }
                 }
@@ -1125,13 +1125,13 @@ public class MeetingCopilotApp extends JFrame {
                 }
             } else if (isAnswer) {
                 answerCount++;
-                doc.insertString(doc.getLength(), "✦ ANSWER  •  " + provider + "  •  #" + answerCount + "\n", answerLabel);
+                doc.insertString(doc.getLength(), "* ANSWER  •  " + provider + "  •  #" + answerCount + "\n", answerLabel);
             } else {
                 // System message or info
                 doc.insertString(doc.getLength(), "[" + provider + "] ", providerStyle);
             }
 
-            // ── Strip SUGGESTIONS line from display text ──────────
+            // -- Strip SUGGESTIONS line from display text ----------
             String displayText = text;
             String[] textLines = text.split("\n");
             StringBuilder cleanText = new StringBuilder();
@@ -1142,7 +1142,7 @@ public class MeetingCopilotApp extends JFrame {
             }
             displayText = cleanText.toString().stripTrailing();
 
-            // ── Parse and render text with rich formatting ───────────
+            // -- Parse and render text with rich formatting -----------
             String[] segments = displayText.split("(?=```)|(?<=```)");            boolean inCode = false;
 
             for (String segment : segments) {
@@ -1153,7 +1153,7 @@ public class MeetingCopilotApp extends JFrame {
                         String langTag = segment.substring(3).split("\n")[0].trim();
                         String codeContent = segment.contains("\n") ? segment.substring(segment.indexOf('\n') + 1) : "";
                         if (!langTag.isEmpty()) {
-                            doc.insertString(doc.getLength(), "\n ▸ " + langTag.toUpperCase() + " \n", codeHeader);
+                            doc.insertString(doc.getLength(), "\n > " + langTag.toUpperCase() + " \n", codeHeader);
                         }
                         if (!codeContent.isEmpty()) {
                             doc.insertString(doc.getLength(), codeContent, code);
@@ -1185,7 +1185,7 @@ public class MeetingCopilotApp extends JFrame {
                             doc.insertString(doc.getLength(), indent + num + " ", bulletMarker);
                             renderInlineFormatting(doc, rest, body, bold, highlight);
                         } else {
-                            doc.insertString(doc.getLength(), indent + "  ▪ ", bulletMarker);
+                            doc.insertString(doc.getLength(), indent + "  - ", bulletMarker);
                             renderInlineFormatting(doc, content.substring(2), body, bold, highlight);
                         }
                     } else {
@@ -1199,7 +1199,7 @@ public class MeetingCopilotApp extends JFrame {
             doc.insertString(doc.getLength(), "\n\n", body);
             analysisPane.setCaretPosition(doc.getLength());
 
-            // ── Copy button + follow-up suggestions ──────────────────
+            // -- Copy button + follow-up suggestions ------------------
             if (isAnswer) {
                 String answerTextForCopy = displayText;
                 showSuggestionButtonsWithCopy(extractSuggestions(text), answerTextForCopy);
@@ -1220,7 +1220,7 @@ public class MeetingCopilotApp extends JFrame {
             suggestionHolder.removeAll();
 
             // Copy button — always shown
-            JButton copyBtn = new JButton("📋 Copy") {
+            JButton copyBtn = new JButton(" Copy") {
                 @Override
                 protected void paintComponent(Graphics g) {
                     Graphics2D g2 = (Graphics2D) g.create();
@@ -1245,13 +1245,13 @@ public class MeetingCopilotApp extends JFrame {
                 // Copy answer to clipboard
                 java.awt.datatransfer.StringSelection sel = new java.awt.datatransfer.StringSelection(lastAnswerText);
                 Toolkit.getDefaultToolkit().getSystemClipboard().setContents(sel, null);
-                copyBtn.setText("✅ Copied!");
-                new javax.swing.Timer(1500, ev -> { ((javax.swing.Timer)ev.getSource()).stop(); copyBtn.setText("📋 Copy"); }).start();
+                copyBtn.setText("OK Copied!");
+                new javax.swing.Timer(1500, ev -> { ((javax.swing.Timer)ev.getSource()).stop(); copyBtn.setText(" Copy"); }).start();
             });
             suggestionHolder.add(copyBtn);
 
             // TTS button — speak the answer
-            JButton ttsBtn = new JButton("🔊") {
+            JButton ttsBtn = new JButton("Play") {
                 @Override
                 protected void paintComponent(Graphics g) {
                     Graphics2D g2 = (Graphics2D) g.create();
@@ -1277,7 +1277,7 @@ public class MeetingCopilotApp extends JFrame {
             suggestionHolder.add(ttsBtn);
 
             // Stop TTS button
-            JButton stopTtsBtn = new JButton("🔇");
+            JButton stopTtsBtn = new JButton("Stop");
             stopTtsBtn.setForeground(FG_DIM);
             stopTtsBtn.setFont(new Font("SansSerif", Font.PLAIN, 10));
             stopTtsBtn.setToolTipText("Stop speaking");
@@ -1292,7 +1292,7 @@ public class MeetingCopilotApp extends JFrame {
 
             // Follow-up suggestion buttons
             if (suggestionsText != null && !suggestionsText.isBlank()) {
-                JLabel sep = new JLabel(" │ ");
+                JLabel sep = new JLabel(" | ");
                 sep.setForeground(FG_DIM);
                 suggestionHolder.add(sep);
 
@@ -1323,7 +1323,7 @@ public class MeetingCopilotApp extends JFrame {
                     btn.setMargin(new Insets(3, 8, 3, 8));
                     btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
                     btn.addActionListener(e -> {
-                        appendAnalysis("❓ You", q, BLUE);
+                        appendAnalysis("Q: You", q, BLUE);
                         analyzer.analyzeNow(q);
                     });
                     suggestionHolder.add(btn);
@@ -1431,7 +1431,7 @@ public class MeetingCopilotApp extends JFrame {
         answerCount = 0;
     }
 
-    // ── Mouse region selection ───────────────────────────────────────
+    // -- Mouse region selection ---------------------------------------
 
     private void mouseSelectAndAnalyze() {
         // Hide this window, open the selector overlay
@@ -1450,17 +1450,17 @@ public class MeetingCopilotApp extends JFrame {
                 toFront();
 
                 if (result != null && result.base64Image != null) {
-                    appendAnalysis("🖱", "Region selected (" + result.region.width + "×" + result.region.height + ") — analyzing...", YELLOW);
+                    appendAnalysis("", "Region selected (" + result.region.width + "×" + result.region.height + ") — analyzing...", YELLOW);
                     analyzer.analyzeScreen(result.base64Image,
                             "Read the selected screen region. Answer any question, solve any coding problem, explain any code or text you see.");
                 } else {
-                    appendAnalysis("🖱", "Selection cancelled.", FG_DIM);
+                    appendAnalysis("", "Selection cancelled.", FG_DIM);
                 }
             }));
         }).start();
     }
 
-    // ── Job Description management ───────────────────────────────────
+    // -- Job Description management -----------------------------------
 
     private void manageJobDescriptions() {
         List<String> jds = jobDescriptionStore.getNames();
@@ -1468,7 +1468,7 @@ public class MeetingCopilotApp extends JFrame {
         String info = jds.isEmpty() ? "No job descriptions loaded."
                 : jds.size() + " JD(s): " + String.join(", ", jds);
 
-        int choice = JOptionPane.showOptionDialog(this, info, "📋 Job Descriptions",
+        int choice = JOptionPane.showOptionDialog(this, info, " Job Descriptions",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
 
         switch (choice) {
@@ -1478,7 +1478,7 @@ public class MeetingCopilotApp extends JFrame {
                 if (fc.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
                     try {
                         String name = jobDescriptionStore.addJobDescription(fc.getSelectedFile().toPath());
-                        appendAnalysis("System", "📋 JD loaded: " + name, GREEN);
+                        appendAnalysis("System", " JD loaded: " + name, GREEN);
                     } catch (Exception e) {
                         appendAnalysis("System", "Failed: " + e.getMessage(), RED);
                     }
@@ -1494,10 +1494,10 @@ public class MeetingCopilotApp extends JFrame {
                     try {
                         String name = "JD_" + System.currentTimeMillis() + ".txt";
                         jobDescriptionStore.addJobDescription(name, area.getText());
-                        appendAnalysis("System", "📋 JD saved: " + name, GREEN);
+                        appendAnalysis("System", " JD saved: " + name, GREEN);
                         // Show analysis
                         String analysis = jobDescriptionStore.extractRequirements(area.getText());
-                        appendAnalysis("📋 JD Analysis", analysis, BLUE);
+                        appendAnalysis(" JD Analysis", analysis, BLUE);
                     } catch (Exception e) {
                         appendAnalysis("System", "Failed: " + e.getMessage(), RED);
                     }
@@ -1512,7 +1512,7 @@ public class MeetingCopilotApp extends JFrame {
                                     JOptionPane.PLAIN_MESSAGE, null, jds.toArray(), jds.get(0));
                     if (jdName != null) {
                         String result = jobDescriptionStore.matchAgainstResume(jdName);
-                        appendAnalysis("📋 JD Match", result, BLUE);
+                        appendAnalysis(" JD Match", result, BLUE);
                     }
                 }
             }
@@ -1529,7 +1529,7 @@ public class MeetingCopilotApp extends JFrame {
         }
     }
 
-    // ── Session management dialog ────────────────────────────────────
+    // -- Session management dialog ------------------------------------
 
     private void manageSessionsDialog() {
         List<SessionManager.SessionSummary> sessions = sessionManager.listSessions();
@@ -1539,7 +1539,7 @@ public class MeetingCopilotApp extends JFrame {
                 : "No active session";
         String info = current + "\n" + sessions.size() + " saved session(s)";
 
-        int choice = JOptionPane.showOptionDialog(this, info, "💾 Sessions",
+        int choice = JOptionPane.showOptionDialog(this, info, " Sessions",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, options, options[0]);
 
         switch (choice) {
@@ -1604,7 +1604,7 @@ public class MeetingCopilotApp extends JFrame {
                     if (fc.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
                         try {
                             java.nio.file.Files.writeString(fc.getSelectedFile().toPath(), text);
-                            appendAnalysis("System", "✅ Session exported to " + fc.getSelectedFile().getName(), GREEN);
+                            appendAnalysis("System", "OK Session exported to " + fc.getSelectedFile().getName(), GREEN);
                         } catch (Exception e) {
                             appendAnalysis("System", "Export failed: " + e.getMessage(), RED);
                         }
@@ -1616,7 +1616,7 @@ public class MeetingCopilotApp extends JFrame {
             case 3 -> { // Save & End
                 if (sessionManager.getCurrent() != null) {
                     sessionManager.end();
-                    appendAnalysis("System", "✅ Session saved and ended.", GREEN);
+                    appendAnalysis("System", "OK Session saved and ended.", GREEN);
                 }
             }
             case 4 -> { // Delete all
@@ -1629,7 +1629,7 @@ public class MeetingCopilotApp extends JFrame {
         }
     }
 
-    // ── Settings dialog ──────────────────────────────────────────────
+    // -- Settings dialog ----------------------------------------------
 
     private void openSettingsDialog() {
         JPanel panel = new JPanel();
@@ -1696,7 +1696,7 @@ public class MeetingCopilotApp extends JFrame {
         panel.add(Box.createVerticalStrut(10));
         panel.add(resetBtn);
 
-        int result = JOptionPane.showConfirmDialog(this, panel, "⚙ Settings", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        int result = JOptionPane.showConfirmDialog(this, panel, " Settings", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (result == JOptionPane.OK_OPTION) {
             // Apply settings
             ThemeManager.Theme selectedTheme = (ThemeManager.Theme) themeCombo.getSelectedItem();
@@ -1724,7 +1724,7 @@ public class MeetingCopilotApp extends JFrame {
             settingsManager.set("general.sessionTimeoutMin", (Integer) timeoutSpinner.getValue());
 
             settingsManager.save();
-            appendAnalysis("System", "✅ Settings saved.", GREEN);
+            appendAnalysis("System", "OK Settings saved.", GREEN);
 
             // Apply theme colors (repaint)
             repaint();
@@ -1734,13 +1734,13 @@ public class MeetingCopilotApp extends JFrame {
     private void askQuestion() {
         String q = questionField.getText().trim();
         if (!q.isEmpty() && !q.equals("Ask anything...")) {
-            appendAnalysis("❓ You", q, BLUE);
+            appendAnalysis("Q: You", q, BLUE);
             analyzer.analyzeNow(q);
             questionField.setText("");
         }
     }
 
-    // ── System tray integration ──────────────────────────────────────
+    // -- System tray integration --------------------------------------
 
     private void setupSystemTray() {
         if (!SystemTray.isSupported()) return;
@@ -1809,7 +1809,7 @@ public class MeetingCopilotApp extends JFrame {
         requestFocus();
     }
 
-    // ── Window resize support ────────────────────────────────────────
+    // -- Window resize support ----------------------------------------
 
     private void enableResize() {
         final int RESIZE_BORDER = 8;
@@ -1886,7 +1886,7 @@ public class MeetingCopilotApp extends JFrame {
         addMouseMotionListener(resizer);
     }
 
-    // ── Privacy lock ─────────────────────────────────────────────────
+    // -- Privacy lock -------------------------------------------------
 
     private void toggleLock() {
         if (locked) {
@@ -1894,13 +1894,13 @@ public class MeetingCopilotApp extends JFrame {
             String pin = settingsManager.get("privacy.lockPin");
             if (pin.isEmpty()) {
                 locked = false;
-                statusLabel.setText(recording ? "🔴 Listening..." : "⏸ Stopped");
+                statusLabel.setText(recording ? "[Listening...]" : "[Stopped]");
                 return;
             }
             String input = JOptionPane.showInputDialog(this, "Enter PIN to unlock:");
             if (pin.equals(input)) {
                 locked = false;
-                statusLabel.setText(recording ? "🔴 Listening..." : "⏸ Stopped");
+                statusLabel.setText(recording ? "[Listening...]" : "[Stopped]");
                 transcriptPane.setVisible(true);
                 analysisPane.setVisible(true);
             } else {
@@ -1921,7 +1921,7 @@ public class MeetingCopilotApp extends JFrame {
                 }
             }
             locked = true;
-            statusLabel.setText("🔒 LOCKED");
+            statusLabel.setText("[LOCKED]");
             statusLabel.setForeground(RED);
             // Hide sensitive content
             transcriptPane.setVisible(false);
@@ -1929,7 +1929,7 @@ public class MeetingCopilotApp extends JFrame {
         }
     }
 
-    // ── Screenshot history dialog ────────────────────────────────────
+    // -- Screenshot history dialog ------------------------------------
 
     private void showScreenshotHistory() {
         List<ScreenshotHistory.ScreenshotEntry> entries = screenshotHistory.getHistory();
@@ -1943,7 +1943,7 @@ public class MeetingCopilotApp extends JFrame {
 
         String selected = (String) JOptionPane.showInputDialog(this,
                 entries.size() + " screenshot(s) saved\nSelect one:",
-                "📸 Screenshot History",
+                " Screenshot History",
                 JOptionPane.PLAIN_MESSAGE, null, names, names[0]);
 
         if (selected != null) {
@@ -1967,7 +1967,7 @@ public class MeetingCopilotApp extends JFrame {
                     case 1 -> { // Re-analyze
                         String base64 = screenshotHistory.getBase64(entry.filename);
                         if (base64 != null) {
-                            appendAnalysis("📸", "Re-analyzing screenshot...", YELLOW);
+                            appendAnalysis("", "Re-analyzing screenshot...", YELLOW);
                             analyzer.analyzeScreen(base64, "");
                         }
                     }
@@ -1987,7 +1987,7 @@ public class MeetingCopilotApp extends JFrame {
         }
     }
 
-    // ── Multi-monitor screen capture ─────────────────────────────────
+    // -- Multi-monitor screen capture ---------------------------------
 
     private void captureWithMonitorChoice() {
         List<ScreenCapture.MonitorInfo> monitors = ScreenCapture.listMonitors();
@@ -2007,7 +2007,7 @@ public class MeetingCopilotApp extends JFrame {
 
         int choice = JOptionPane.showOptionDialog(this,
                 "Multiple monitors detected. Which one?",
-                "📸 Screen Capture",
+                " Screen Capture",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE,
                 null, options, options[0]);
 
@@ -2019,7 +2019,7 @@ public class MeetingCopilotApp extends JFrame {
     }
 
     private void captureMonitorAndAnalyze(int monitorIndex) {
-        appendAnalysis("📸", "Capturing monitor " + (monitorIndex + 1) + "...", YELLOW);
+        appendAnalysis("", "Capturing monitor " + (monitorIndex + 1) + "...", YELLOW);
         new Thread(() -> {
             try {
                 final Rectangle origBounds = getBounds();
@@ -2037,9 +2037,9 @@ public class MeetingCopilotApp extends JFrame {
                     setVisible(true);
                     String msg = e.getMessage();
                     if (msg != null && msg.contains("blank image")) {
-                        appendAnalysis("📸", "[" + msg + "]", RED);
+                        appendAnalysis("", "[" + msg + "]", RED);
                     } else {
-                        appendAnalysis("📸", "[Failed: " + msg + "]", RED);
+                        appendAnalysis("", "[Failed: " + msg + "]", RED);
                     }
                 });
             }
@@ -2047,7 +2047,7 @@ public class MeetingCopilotApp extends JFrame {
     }
 
     private void captureAllMonitorsAndAnalyze() {
-        appendAnalysis("📸", "Capturing all monitors...", YELLOW);
+        appendAnalysis("", "Capturing all monitors...", YELLOW);
         new Thread(() -> {
             try {
                 final Rectangle origBounds = getBounds();
@@ -2065,16 +2065,16 @@ public class MeetingCopilotApp extends JFrame {
                     setVisible(true);
                     String msg = e.getMessage();
                     if (msg != null && msg.contains("blank image")) {
-                        appendAnalysis("📸", "[" + msg + "]", RED);
+                        appendAnalysis("", "[" + msg + "]", RED);
                     } else {
-                        appendAnalysis("📸", "[Failed: " + msg + "]", RED);
+                        appendAnalysis("", "[Failed: " + msg + "]", RED);
                     }
                 });
             }
         }, "AllMonitorCapture").start();
     }
 
-    // ── Streaming tokens ───────────────────────────────────────────
+    // -- Streaming tokens -------------------------------------------
 
     private volatile boolean streamingActive = false;
 
@@ -2092,15 +2092,15 @@ public class MeetingCopilotApp extends JFrame {
                     SimpleAttributeSet sep = new SimpleAttributeSet();
                     StyleConstants.setForeground(sep, new Color(80, 80, 120));
                     StyleConstants.setFontSize(sep, 8);
-                    doc.insertString(doc.getLength(), "\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n", sep);
-                    doc.insertString(doc.getLength(), "✦ " + provider + " (streaming...)\n", header);
+                    doc.insertString(doc.getLength(), "\n----------------------------------------\n", sep);
+                    doc.insertString(doc.getLength(), "* " + provider + " (streaming...)\n", header);
                 } else if ("[[DONE]]".equals(token)) {
                     // Stream complete
                     streamingActive = false;
                     SimpleAttributeSet dim = new SimpleAttributeSet();
                     StyleConstants.setForeground(dim, FG_DIM);
                     StyleConstants.setFontSize(dim, 9);
-                    doc.insertString(doc.getLength(), "\n ✓ complete\n", dim);
+                    doc.insertString(doc.getLength(), "\n [complete]\n", dim);
                 } else {
                     // Append token
                     SimpleAttributeSet body = new SimpleAttributeSet();
@@ -2113,7 +2113,7 @@ public class MeetingCopilotApp extends JFrame {
         });
     }
 
-    // ── Text-to-Speech ──────────────────────────────────────────────
+    // -- Text-to-Speech ----------------------------------------------
 
     private volatile Process ttsProcess;
 
@@ -2166,7 +2166,7 @@ public class MeetingCopilotApp extends JFrame {
         }
     }
 
-    // ── Main ─────────────────────────────────────────────────────────
+    // -- Main ---------------------------------------------------------
 
     public static void main(String[] args) {
         try { UIManager.setLookAndFeel(new FlatDarkLaf()); } catch (Exception ignored) {}

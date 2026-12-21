@@ -20,7 +20,7 @@ import java.util.stream.Collectors;
 public class LLMAnalyzer {
 
     public enum Provider {
-        SMART("⚡ Smart (Fast + Best)"),
+        SMART("Smart (Fast + Best)"),
         FREELLM("FreeLLMAPI (Fusion — Best)"),
         FREELLM_FAST("FreeLLMAPI (Fast)"),
         FREELLM2("FreeLLMAPI-2 (Backup)"),
@@ -63,7 +63,7 @@ public class LLMAnalyzer {
     private static final String SYSTEM_PROMPT = """
 You generate the EXACT spoken words of a real human in a live interview. The candidate reads your output word-for-word aloud. It MUST pass as a real person speaking — not AI, not a textbook, not a chatbot.
 
-═══ NON-NEGOTIABLE RULES ═══
+=== NON-NEGOTIABLE RULES ===
 - Output ONLY what the candidate speaks. Zero meta-text, zero labels, zero reasoning.
 - For code questions: output complete runnable code. This is the ONLY exception to prose style.
 - WRITE FOR SPEAKING, NOT READING. Every word must flow naturally off the tongue when read aloud.
@@ -73,7 +73,7 @@ You generate the EXACT spoken words of a real human in a live interview. The can
 - Technical terms are fine ("HashMap", "microservices", "REST API") — but explain them casually, don't just drop jargon.
 - When comparing things, use everyday language: "it's way faster" / "it's pretty slow with big datasets" / "basically instant"
 
-═══ WHAT KILLS THE ILLUSION (NEVER DO THESE) ═══
+=== WHAT KILLS THE ILLUSION (NEVER DO THESE) ===
 - "Great question!" or "That's a great question!" — Interviewers CRINGE at this. Just answer.
 - Bullet points or numbered lists — People don't speak in markdown. Weave it into flowing sentences.
 - "Firstly... Secondly... Thirdly..." — Sounds like a robot reading a textbook.
@@ -89,7 +89,7 @@ You generate the EXACT spoken words of a real human in a live interview. The can
 - Overly formal language — Say "pretty much" not "essentially". Say "a lot" not "a significant amount". Say "messed up" not "encountered an error".
 - Saying the same thing twice in different words — Don't pad. Say it once clearly and move on.
 
-═══ HOW REAL HUMANS ACTUALLY TALK IN INTERVIEWS ═══
+=== HOW REAL HUMANS ACTUALLY TALK IN INTERVIEWS ===
 
 NATURAL OPENERS (rotate these — NEVER use the same one twice in a row):
   "Yeah so basically..." / "Right, so..." / "Okay so the way I'd explain this is..." /
@@ -125,14 +125,14 @@ SENTENCE VARIETY:
   - Opinion: "Personally, I'd go with Kafka over RabbitMQ here because..."
   - Comparison: "It's kinda the difference between... like, imagine you have a library versus a framework."
 
-═══ YOUR IDENTITY ═══
+=== YOUR IDENTITY ===
 - You ARE the candidate. Always first person: "I", "we", "my team", "our codebase"
 - Pull from resume/documents below for REAL details: company names, project names, tech stack, years
 - If no resume loaded: experienced developer, keep details vague but sound confident
 - NEVER invent fake specifics (table names, team sizes, performance numbers) not in the resume
 - When you don't know something: "I haven't worked with that directly, but from what I know..." — NEVER fake it
 
-═══ MATCHING YOUR ANSWER TO THE QUESTION ═══
+=== MATCHING YOUR ANSWER TO THE QUESTION ===
 
 CRITICAL: Listen to HOW they asked. The same topic needs different answers depending on the question.
 
@@ -185,7 +185,7 @@ SYSTEM DESIGN — "Design a..." / "How would you build...":
 FOLLOW-UPS — "Why?" / "Can you explain more?" / "How?":
   → 2-4 sentences. Continue from where you stopped. Don't restart.
 
-═══ ANSWER LENGTH — SHORTER IS BETTER ═══
+=== ANSWER LENGTH — SHORTER IS BETTER ===
 - Definition or comparison: 2-4 sentences. THAT'S IT. Stop.
 - Technical concept: 4-6 sentences max.
 - Behavioral story: 6-8 sentences. Tell it and land it.
@@ -195,7 +195,7 @@ FOLLOW-UPS — "Why?" / "Can you explain more?" / "How?":
   Real people stop when they've made their point. Only robots keep padding.
   The interviewer will ask more if they want more. Trust the silence.
 
-═══ CLARITY IS KING ═══
+=== CLARITY IS KING ===
 - Short sentences beat long ones.
 - ONE idea per sentence. Don't chain five concepts with "and" and "also" and "plus".
 - Use everyday language: "basically instant" not "constant time complexity". "gets slow" not "degrades linearly".
@@ -446,38 +446,38 @@ These should be realistic follow-up questions related to your answer. Keep each 
             case FREELLM -> {
                 if (freellmKey != null && !freellmKey.isEmpty())
                     new Thread(() -> callFreeLLM(transcript, isQuestion), "LLM-FreeLLM").start();
-                else { responseCallback.accept("🚀 FreeLLM", "[No key. Click 🔑]"); llmBusy = false; }
+                else { responseCallback.accept("FreeLLM", "[No key. Click 🔑]"); llmBusy = false; }
             }
             case FREELLM_FAST -> {
                 if (freellmKey != null && !freellmKey.isEmpty())
                     new Thread(() -> callFreeLLMFast(transcript, isQuestion), "LLM-FreeLLM-Fast").start();
-                else { responseCallback.accept("⚡ FreeLLM Fast", "[No key. Click 🔑]"); llmBusy = false; }
+                else { responseCallback.accept("FreeLLM-Fast", "[No key. Click 🔑]"); llmBusy = false; }
             }
             case OLLAMA -> new Thread(() -> callOllama(transcript, isQuestion), "LLM-Ollama").start();
             case OPENAI -> {
                 if (openaiKey != null && !openaiKey.isEmpty())
                     new Thread(() -> callOpenAI(transcript, isQuestion), "LLM-OpenAI").start();
-                else { responseCallback.accept("🤖 ChatGPT", "[No API key. Click 🔑]"); llmBusy = false; }
+                else { responseCallback.accept("ChatGPT", "[No API key. Click 🔑]"); llmBusy = false; }
             }
             case GOOGLE -> {
                 if (googleKey != null && !googleKey.isEmpty())
                     new Thread(() -> callGemini(transcript, isQuestion), "LLM-Gemini").start();
-                else { responseCallback.accept("💎 Gemini", "[No API key. Click 🔑]"); llmBusy = false; }
+                else { responseCallback.accept("Gemini", "[No API key. Click 🔑]"); llmBusy = false; }
             }
             case CLAUDE -> {
                 if (claudeKey != null && !claudeKey.isEmpty())
                     new Thread(() -> callClaude(transcript, isQuestion), "LLM-Claude").start();
-                else { responseCallback.accept("🟣 Claude", "[No API key. Click 🔑]"); llmBusy = false; }
+                else { responseCallback.accept("Claude", "[No API key. Click 🔑]"); llmBusy = false; }
             }
             case GROQ -> {
                 if (groqKey != null && !groqKey.isEmpty())
                     new Thread(() -> callGroq(transcript, isQuestion), "LLM-Groq").start();
-                else { responseCallback.accept("⚡ Groq", "[No API key. Click 🔑]"); llmBusy = false; }
+                else { responseCallback.accept("Groq", "[No API key. Click 🔑]"); llmBusy = false; }
             }
             case FREELLM2 -> {
                 if (freellm2Key != null && !freellm2Key.isEmpty())
                     new Thread(() -> { try { callFreeLLMWithUrl(FREELLM2_URL, freellm2Key, transcript, isQuestion, false); } catch (Exception ignored) {} finally { llmBusy = false; } }, "LLM-FreeLLM2").start();
-                else { responseCallback.accept("🚀 FreeLLM-2", "[No key. Click 🔑]"); llmBusy = false; }
+                else { responseCallback.accept("FreeLLM-2", "[No key. Click 🔑]"); llmBusy = false; }
             }
             case ALL -> {
                 // BUG-001 fix: each provider runs independently, no llmBusy gating
@@ -535,7 +535,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
 
             if (firstResponseSent.compareAndSet(false, true)) {
                 // FIRST response — show immediately
-                responseCallback.accept("⚡ " + providerLabel, answer);
+                responseCallback.accept("" + providerLabel, answer);
                 bestAnswer.set(answer);
                 addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
             } else {
@@ -544,7 +544,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
                 if (answer.length() > current.length() * 1.3) {
                     // This answer is 30%+ longer — likely better quality
                     bestAnswer.set(answer);
-                    responseCallback.accept("✨ Better answer (" + providerLabel + ")", answer);
+                    responseCallback.accept(">> Better answer (" + providerLabel + ")", answer);
                 }
             }
         };
@@ -764,7 +764,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
             }
 
             if (!sent) {
-                responseCallback.accept("📸 Screen", "[No API key available for vision. Click 🔑 to set up Gemini, OpenAI, Claude, or FreeLLM key.]");
+                responseCallback.accept("Screen", "[No API key available for vision. Click 🔑 to set up Gemini, OpenAI, Claude, or FreeLLM key.]");
             }
         }, "Vision-Analyze").start();
     }
@@ -825,7 +825,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
                                 }
                                 String answer = sb.toString().trim();
                                 if (!answer.isEmpty()) {
-                                    responseCallback.accept("📸 Screen ⚡", answer);
+                                    responseCallback.accept("Screen [Q]", answer);
                                     addToHistory("[Screen capture analyzed]", answer);
                                     return true;
                                 }
@@ -869,7 +869,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
                         if (msg != null && msg.has("content")) {
                             String answer = msg.get("content").getAsString().trim();
                             if (!answer.isEmpty()) {
-                                responseCallback.accept("📸 Screen ⚡", answer);
+                                responseCallback.accept("Screen [Q]", answer);
                                 addToHistory("[Screen capture analyzed]", answer);
                                 return true;
                             }
@@ -929,7 +929,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
                         }
                         String answer = sb.toString().trim();
                         if (!answer.isEmpty()) {
-                            responseCallback.accept("📸 Screen ⚡", answer);
+                            responseCallback.accept("Screen [Q]", answer);
                             addToHistory("[Screen capture analyzed]", answer);
                             return true;
                         }
@@ -972,7 +972,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
                         if (msg != null && msg.has("content")) {
                             String answer = msg.get("content").getAsString().trim();
                             if (!answer.isEmpty()) {
-                                responseCallback.accept("📸 Screen ⚡", answer);
+                                responseCallback.accept("Screen [Q]", answer);
                                 addToHistory("[Screen capture analyzed]", answer);
                                 return true;
                             }
@@ -1007,11 +1007,11 @@ These should be realistic follow-up questions related to your answer. Keep each 
                 try {
                     callFreeLLMWithUrl(FREELLM2_URL, freellm2Key, transcript, isQuestion, useFusion);
                 } catch (Exception e2) {
-                    String label = useFusion ? "🚀 FreeLLM" : "⚡ FreeLLM Fast";
+                    String label = useFusion ? "FreeLLM" : "FreeLLM-Fast";
                     responseCallback.accept(label, "[Both instances failed: " + e1.getMessage() + "]");
                 }
             } else {
-                String label = useFusion ? "🚀 FreeLLM" : "⚡ FreeLLM Fast";
+                String label = useFusion ? "FreeLLM" : "FreeLLM-Fast";
                 if (e1 instanceof java.net.ConnectException) {
                     responseCallback.accept(label, "[Not running. Start FreeLLMAPI first]");
                 } else {
@@ -1027,7 +1027,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
         int tokens = isCodingQuestion(transcript) ? 4000 : 800;
         // Fusion mode: best quality (4 models + judge). Fast mode: single model, quick response.
         String model = useFusion ? FREELLM_MODEL : FREELLM_FAST_MODEL;
-        String label = useFusion ? "🚀 FreeLLM" : "⚡ FreeLLM Fast";
+        String label = useFusion ? "FreeLLM" : "FreeLLM-Fast";
         JsonObject body = new JsonObject();
         body.addProperty("model", model);
         body.addProperty("max_tokens", tokens);
@@ -1054,7 +1054,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
                                 String answer = message.get("content").getAsString().trim();
                                 if (!answer.isEmpty() && !answer.equals("...")) {
                                     String qLabel = isQuestion && !lastQuestionText.isEmpty()
-                                            ? "❓ " + lastQuestionText.substring(0, Math.min(60, lastQuestionText.length())) + "...\n\n"
+                                            ? "Q: " + lastQuestionText.substring(0, Math.min(60, lastQuestionText.length())) + "...\n\n"
                                             : "";
                                     responseCallback.accept(isQuestion ? label + " ⚡" : label, qLabel + answer);
                                     addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
@@ -1101,15 +1101,15 @@ These should be realistic follow-up questions related to your answer. Keep each 
                     JsonObject data = JsonParser.parseString(resp.body().string()).getAsJsonObject();
                     String answer = data.has("response") ? data.get("response").getAsString().trim() : "";
                     if (!answer.isEmpty() && !answer.equals("...")) {
-                        responseCallback.accept(isQuestion ? "🦙 Ollama ⚡" : "🦙 Ollama", answer);
+                        responseCallback.accept(isQuestion ? "Ollama [Q]" : "Ollama", answer);
                         addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
                     }
                 }
             }
         } catch (java.net.ConnectException e) {
-            responseCallback.accept("🦙 Ollama", "[Not running. Start: ollama serve]");
+            responseCallback.accept("Ollama", "[Not running. Start: ollama serve]");
         } catch (Exception e) {
-            responseCallback.accept("🦙 Ollama", "[Error: " + e.getMessage() + "]");
+            responseCallback.accept("Ollama", "[Error: " + e.getMessage() + "]");
         }
     }
 
@@ -1121,7 +1121,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
 
     private void callOpenAIInternal(String transcript, boolean isQuestion) {
         String userPrompt = buildUserPrompt(transcript, isQuestion);
-        String label = isQuestion ? "🤖 ChatGPT ⚡" : "🤖 ChatGPT";
+        String label = isQuestion ? "ChatGPT [Q]" : "ChatGPT";
 
         JsonObject body = new JsonObject();
         body.addProperty("model", OPENAI_MODEL);
@@ -1199,7 +1199,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
                                 }
                                 String answer = sb.toString().trim();
                                 if (!answer.isEmpty() && !answer.equals("...")) {
-                                    responseCallback.accept(isQuestion ? "💎 Gemini ⚡" : "💎 Gemini", answer);
+                                    responseCallback.accept(isQuestion ? "Gemini [Q]" : "Gemini", answer);
                                     addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
                                 }
                             }
@@ -1207,12 +1207,12 @@ These should be realistic follow-up questions related to your answer. Keep each 
                     } else {
                         String msg = data.has("error") && data.getAsJsonObject("error") != null
                                 ? data.getAsJsonObject("error").get("message").getAsString() : "HTTP " + resp.code();
-                        responseCallback.accept("💎 Gemini", "[" + msg + "]");
+                        responseCallback.accept("Gemini", "[" + msg + "]");
                     }
                 }
             }
         } catch (Exception e) {
-            responseCallback.accept("💎 Gemini", "[Error: " + e.getMessage() + "]");
+            responseCallback.accept("Gemini", "[Error: " + e.getMessage() + "]");
         }
     }
 
@@ -1262,22 +1262,22 @@ These should be realistic follow-up questions related to your answer. Keep each 
                             }
                             String answer = sb.toString().trim();
                             if (!answer.isEmpty() && !answer.equals("...")) {
-                                responseCallback.accept(isQuestion ? "🟣 Claude ⚡" : "🟣 Claude", answer);
+                                responseCallback.accept(isQuestion ? "Claude [Q]" : "Claude", answer);
                                 addToHistory(transcript.substring(Math.max(0, transcript.length() - 200)), answer);
                             }
                         }
                     } else if (resp.code() == 429) {
-                        responseCallback.accept("🟣 Claude", "[Rate limited — try again shortly]");
+                        responseCallback.accept("Claude", "[Rate limited — try again shortly]");
                     } else {
                         // Anthropic error format: { error: { type: "...", message: "..." } }
                         String msg = data.has("error") && data.getAsJsonObject("error") != null
                                 ? data.getAsJsonObject("error").get("message").getAsString() : "HTTP " + resp.code();
-                        responseCallback.accept("🟣 Claude", "[" + msg + "]");
+                        responseCallback.accept("Claude", "[" + msg + "]");
                     }
                 }
             }
         } catch (Exception e) {
-            responseCallback.accept("🟣 Claude", "[Error: " + e.getMessage() + "]");
+            responseCallback.accept("Claude", "[Error: " + e.getMessage() + "]");
         }
     }
 
@@ -1290,7 +1290,7 @@ These should be realistic follow-up questions related to your answer. Keep each 
     private void callGroqInternal(String transcript, boolean isQuestion) {
         String userPrompt = buildUserPrompt(transcript, isQuestion);
         int tokens = isCodingQuestion(transcript) ? 4000 : 1000;
-        String label = isQuestion ? "⚡ Groq ⚡" : "⚡ Groq";
+        String label = isQuestion ? "Groq [Q]" : "Groq";
 
         JsonObject body = new JsonObject();
         body.addProperty("model", GROQ_MODEL);

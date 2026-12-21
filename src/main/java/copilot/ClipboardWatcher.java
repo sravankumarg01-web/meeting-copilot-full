@@ -44,7 +44,7 @@ public class ClipboardWatcher {
         startFileWatcher();
 
         String shortcut = isWindows ? "Win+Shift+S" : "Cmd+Shift+4";
-        statusCallback.accept("[📸 Ready — " + shortcut + " for screenshot, or 📸 button]");
+        statusCallback.accept("[[Screenshot] Ready — " + shortcut + " for screenshot, or [Screenshot] button]");
     }
 
     /**
@@ -67,7 +67,7 @@ public class ClipboardWatcher {
                                     lastProcessedTime = System.currentTimeMillis();
                                     BufferedImage buffered = toBufferedImage(img);
                                     String base64 = toBase64(buffered);
-                                    statusCallback.accept("[📸 Clipboard screenshot detected]");
+                                    statusCallback.accept("[[Screenshot] Clipboard screenshot detected]");
                                     onImageCaptured.accept(base64);
                                 }
                             }
@@ -127,7 +127,7 @@ public class ClipboardWatcher {
                     key.reset();
                 }
             } catch (Exception e) {
-                if (running) statusCallback.accept("[📸 File watcher error: " + e.getMessage() + "]");
+                if (running) statusCallback.accept("[[Screenshot] File watcher error: " + e.getMessage() + "]");
             }
         }, "FileWatcher");
         t.setDaemon(true);
@@ -141,10 +141,10 @@ public class ClipboardWatcher {
         new Thread(() -> {
             try {
                 String base64 = ScreenCapture.captureFullScreen();
-                statusCallback.accept("[📸 Screen captured — analyzing...]");
+                statusCallback.accept("[[Screenshot] Screen captured — analyzing...]");
                 onImageCaptured.accept(base64);
             } catch (Exception e) {
-                statusCallback.accept("[📸 Capture failed: " + e.getMessage() + "]");
+                statusCallback.accept("[[Screenshot] Capture failed: " + e.getMessage() + "]");
             }
         }, "ManualCapture").start();
     }
@@ -153,12 +153,12 @@ public class ClipboardWatcher {
         try {
             BufferedImage image = ImageIO.read(file.toFile());
             if (image != null) {
-                statusCallback.accept("[📸 Screenshot: " + file.getFileName() + "]");
+                statusCallback.accept("[[Screenshot] Screenshot: " + file.getFileName() + "]");
                 String base64 = toBase64(image);
                 onImageCaptured.accept(base64);
             }
         } catch (Exception e) {
-            statusCallback.accept("[📸 Failed to read: " + e.getMessage() + "]");
+            statusCallback.accept("[[Screenshot] Failed to read: " + e.getMessage() + "]");
         }
     }
 
