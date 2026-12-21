@@ -237,16 +237,16 @@ public class MeetingCopilotApp extends JFrame {
         captureModeCombo.setMaximumSize(new Dimension(140, 28));
         captureModeCombo.setToolTipText("Mic: your voice | System: speaker output | Both: everything");
         audioRow.add(captureModeCombo);
-        audioRow.add(Box.createHorizontalStrut(4));
-        audioRow.add(label("STT:"));
-        sttCombo = new JComboBox<>(new String[]{"AssemblyAI (Cloud)", "Deepgram (Cloud)", "Vosk (Offline)"});
-        sttCombo.setMaximumSize(new Dimension(140, 28));
-        audioRow.add(sttCombo);
         top.add(audioRow);
         top.add(Box.createVerticalStrut(3));
 
-        // AI + keys row
+        // STT + AI row
         JPanel aiRow = row();
+        aiRow.add(label("STT:"));
+        sttCombo = new JComboBox<>(new String[]{"AssemblyAI (Cloud)", "Deepgram (Cloud)", "Vosk (Offline)"});
+        sttCombo.setMaximumSize(new Dimension(140, 28));
+        aiRow.add(sttCombo);
+        aiRow.add(Box.createHorizontalStrut(5));
         aiRow.add(label("AI:"));
         providerCombo = new JComboBox<>(LLMAnalyzer.Provider.values());
         providerCombo.setSelectedItem(LLMAnalyzer.Provider.FREELLM);
