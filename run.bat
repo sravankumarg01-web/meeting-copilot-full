@@ -1,11 +1,11 @@
 @echo off
 REM ============================================================
-REM  MeetingCopilot Full — One command runs everything
+REM  MeetingCopilot Full -- One command runs everything
 REM  Starts FreeLLMAPI (Node.js) + MeetingCopilot (Java)
 REM  No Docker required!
 REM ============================================================
 
-REM ── Check Java ──────────────────────────────────────────────
+REM -- Check Java ----------------------------------------------
 java --version >nul 2>&1
 if %ERRORLEVEL% NEQ 0 (
     echo ERROR: Java not found! Install Java 17+ from:
@@ -14,7 +14,7 @@ if %ERRORLEVEL% NEQ 0 (
     exit /b 1
 )
 
-REM ── Find or build JAR ──────────────────────────────────────
+REM -- Find or build JAR --------------------------------------
 set "JAR="
 for %%F in ("%~dp0build\libs\meeting-copilot-*-all.jar") do set "JAR=%%F"
 if "%JAR%"=="" (
@@ -28,11 +28,11 @@ if "%JAR%"=="" (
     exit /b 1
 )
 
-REM ── Create data directories ─────────────────────────────────
+REM -- Create data directories ---------------------------------
 if not exist "%USERPROFILE%\.meeting-copilot" mkdir "%USERPROFILE%\.meeting-copilot"
 if not exist "%USERPROFILE%\.meeting-copilot\documents" mkdir "%USERPROFILE%\.meeting-copilot\documents"
 
-REM ── Start FreeLLMAPI (Node.js, no Docker) ───────────────────
+REM -- Start FreeLLMAPI (Node.js, no Docker) -------------------
 set "FREELLM_STARTED=0"
 
 REM Check if already running
@@ -46,14 +46,14 @@ if %ERRORLEVEL% == 0 (
 REM Check if Node.js is available
 where node >nul 2>&1
 if %ERRORLEVEL% NEQ 0 (
-    echo Node.js not installed — FreeLLMAPI unavailable
+    echo Node.js not installed -- FreeLLMAPI unavailable
     echo Install from https://nodejs.org or use Gemini/Claude/Ollama instead
     goto :start_app
 )
 
 REM Check if freellmapi folder exists
 if not exist "%~dp0freellmapi\package.json" (
-    echo FreeLLMAPI folder not found — skipping
+    echo FreeLLMAPI folder not found -- skipping
     goto :start_app
 )
 
@@ -91,10 +91,10 @@ echo Open http://localhost:3001 in browser to add provider keys
 cd /d "%~dp0"
 
 :start_app
-REM ── Launch MeetingCopilot ───────────────────────────────────
+REM -- Launch MeetingCopilot -----------------------------------
 echo.
 echo Starting MeetingCopilot...
-echo ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+echo =================================================
 java --enable-native-access=ALL-UNNAMED -jar "%JAR%"
 
 REM If Java 17 flag not supported, retry without it
@@ -103,7 +103,7 @@ if %ERRORLEVEL% NEQ 0 (
     java -jar "%JAR%"
 )
 
-REM ── Cleanup: stop FreeLLMAPI when app closes ────────────────
+REM -- Cleanup: stop FreeLLMAPI when app closes ----------------
 if "%FREELLM_STARTED%"=="1" (
     echo Stopping FreeLLMAPI...
     taskkill /F /FI "WINDOWTITLE eq FreeLLMAPI" >nul 2>&1
